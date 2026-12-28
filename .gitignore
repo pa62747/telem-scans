@@ -1,0 +1,19 @@
+# data and secrets: never in the repository (they live on the server disk)
+projects/
+config/
+
+# local build tools and downloads
+vendor/dl/
+vendor/PotreeConverter/
+vendor/potree-src/Potree_1.8.2/examples/
+vendor/potree-src/Potree_1.8.2/pointclouds/
+vendor/potree-src/Potree_1.8.2/docs/
+
+__pycache__/
+*.pyc
+*.las
+*.e57
+*.zip
+
+# not used by the viewer; contains a third-party Mapbox token that GitHub blocks
+vendor/potree-src/Potree_1.8.2/libs/Cesium/

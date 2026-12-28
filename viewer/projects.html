@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>פרויקטים · תלם מדידות הנדסיות</title>
+	<style>
+		body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f4f5f7; color: #1d2228; }
+		header { background: #fff; color: #183860; padding: 10px 28px; font-size: 18px; font-weight: 600;
+			display: flex; align-items: center; gap: 16px; border-bottom: 3px solid #d4a452; }
+		header img { height: 52px; display: block; }
+		header .grow { flex: 1; }
+		header .who { font-size: 13px; font-weight: 400; color: #6b7580; }
+		header button { background: none; border: 1px solid #c9d1dc; color: #183860; border-radius: 6px;
+			padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+		main { padding: 24px 28px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+		.card { background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+		.card a { display: block; text-decoration: none; color: inherit; }
+		.card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+		.thumb { height: 150px; background: #e9e7e1 center/contain no-repeat; }
+		.body { padding: 12px 14px; display: flex; align-items: end; gap: 8px; }
+		.body .grow { flex: 1; }
+		.t { font-weight: 600; font-size: 16px; margin-bottom: 4px; }
+		.m { color: #6b7580; font-size: 13px; }
+		.shareBtn { background: #d4a452; border: none; border-radius: 6px; padding: 6px 12px; font: inherit;
+			font-size: 13px; font-weight: 600; cursor: pointer; }
+		.empty { color: #6b7580; }
+
+		dialog { border: none; border-radius: 12px; padding: 0; width: min(640px, 94vw); font-family: inherit; }
+		.dlgHead { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px;
+			border-bottom: 1px solid #e3e5e8; font-weight: 600; }
+		.dlgHead button { background: none; border: none; font-size: 18px; cursor: pointer; }
+		.dlgBody { padding: 16px 18px; }
+		.newShare { display: grid; grid-template-columns: 1fr 1fr 110px; gap: 8px; align-items: end; margin-bottom: 8px; }
+		.newShare label { font-size: 12px; color: #4a535c; }
+		.newShare input, .newShare select { display: block; width: 100%; box-sizing: border-box; margin-top: 3px;
+			padding: 7px; font: inherit; font-size: 14px; border: 1px solid #ccd; border-radius: 6px; }
+		.primary { background: #d4a452; border: none; border-radius: 6px; padding: 8px 14px; font: inherit;
+			font-weight: 600; cursor: pointer; }
+		.note { font-size: 12px; color: #6b7580; margin: 0 0 14px; }
+		table { width: 100%; border-collapse: collapse; font-size: 13px; }
+		th { text-align: right; color: #6b7580; font-weight: 400; padding: 6px 4px; border-bottom: 1px solid #e3e5e8; }
+		td { padding: 8px 4px; border-bottom: 1px solid #f0f1f3; vertical-align: middle; }
+		td button { background: none; border: 1px solid #ccd; border-radius: 5px; padding: 3px 8px;
+			font: inherit; font-size: 12px; cursor: pointer; }
+		.off { color: #9aa4ae; }
+		.badge { font-size: 11px; background: #eef1f4; border-radius: 4px; padding: 1px 5px; margin-inline-start: 4px; }
+		.newLink { background: #fff4e6; border: 1px solid #ffd8a8; border-radius: 8px; padding: 10px; margin-bottom: 14px;
+			font-size: 13px; word-break: break-all; }
+	</style>
+</head>
+<body>
+	<header>
+		<img src="/viewer/brand/logo.jpeg" alt="תלם מדידות הנדסיות">
+		<span>פרויקטים</span>
+		<span class="grow"></span>
+		<span class="who" id="who"></span>
+		<button id="logout" hidden>יציאה</button>
+	</header>
+	<main id="list"></main>
+
+	<dialog id="shareDlg">
+		<div class="dlgHead"><span id="shareTitle">שיתוף</span><button id="shareClose" aria-label="סגירה">✕</button></div>
+		<div class="dlgBody">
+			<div class="newShare">
+				<label>שם הלקוח / תיאור<input id="sLabel" placeholder="למשל: משרד אדריכלים כהן"></label>
+				<label>סיסמה (רשות)<input id="sPass" type="text" autocomplete="off" placeholder="בלי סיסמה"></label>
+				<label>תוקף<select id="sDays">
+					<option value="7">שבוע</option>
+					<option value="30" selected>חודש</option>
+					<option value="90">3 חודשים</option>
+					<option value="365">שנה</option>
+					<option value="">ללא הגבלה</option>
+				</select></label>
+			</div>
+			<p class="note">הלקוח יראה רק את הפרויקט הזה ויוכל לצפות ולמדוד, בלי לערוך. ביטול קישור חוסם אותו מיד.</p>
+			<button class="primary" id="sCreate">יצירת קישור</button>
+			<div id="newLink" class="newLink" hidden></div>
+			<table>
+				<thead><tr><th>לקוח</th><th>נוצר</th><th>תוקף</th><th></th></tr></thead>
+				<tbody id="shareRows"></tbody>
+			</table>
+		</div>
+	</dialog>
+
+	<script>
+		const $ = (id) => document.getElementById(id);
+		let me = { role: null };
+		let shareProject = null;
+
+		const fmtDate = (sec) => sec ? new Date(sec * 1000).toLocaleDateString("he-IL") : "ללא הגבלה";
+
+		async function copy(text) {
+			try { await navigator.clipboard.writeText(text); return true; }
+			catch { prompt("העתק את הקישור:", text); return false; }
+		}
+
+		async function loadShares() {
+			const rows = $("shareRows");
+			rows.innerHTML = "";
+			const list = await (await fetch(`/api/${encodeURIComponent(shareProject)}/shares`)).json();
+			if (!list.length) {
+				rows.innerHTML = '<tr><td colspan="4" class="off">עדיין אין קישורים</td></tr>';
+				return;
+			}
+			for (const s of list.reverse()) {
+				const tr = document.createElement("tr");
+				if (!s.active) tr.className = "off";
+				const who = document.createElement("td");
+				who.textContent = s.label || "(ללא שם)";
+				if (s.has_password) who.insertAdjacentHTML("beforeend", '<span class="badge">סיסמה</span>');
+				if (s.revoked) who.insertAdjacentHTML("beforeend", '<span class="badge">בוטל</span>');
+				else if (!s.active) who.insertAdjacentHTML("beforeend", '<span class="badge">פג תוקף</span>');
+				const created = document.createElement("td"); created.textContent = s.created.split(" ")[0];
+				const exp = document.createElement("td"); exp.textContent = fmtDate(s.expires);
+				const act = document.createElement("td");
+				if (s.active) {
+					const c = document.createElement("button"); c.textContent = "העתקה";
+					c.onclick = async () => { if (await copy(s.url)) { c.textContent = "הועתק ✓"; setTimeout(() => c.textContent = "העתקה", 1500); } };
+					const r = document.createElement("button"); r.textContent = "ביטול";
+					r.onclick = async () => {
+						if (!confirm(`לבטל את הקישור של "${s.label || "ללא שם"}"? הלקוח ייחסם מיד.`)) return;
+						await fetch(`/api/${encodeURIComponent(shareProject)}/shares/${s.token}`, { method: "DELETE" });
+						loadShares();
+					};
+					act.append(c, " ", r);
+				}
+				tr.append(who, created, exp, act);
+				rows.append(tr);
+			}
+		}
+
+		function openShare(p) {
+			shareProject = p.name;
+			$("shareTitle").textContent = `שיתוף: ${p.title || p.name}`;
+			$("sLabel").value = ""; $("sPass").value = "";
+			$("newLink").hidden = true;
+			$("shareDlg").showModal();
+			loadShares();
+		}
+
+		$("sCreate").onclick = async () => {
+			const r = await fetch(`/api/${encodeURIComponent(shareProject)}/shares`, {
+				method: "POST", headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ label: $("sLabel").value, password: $("sPass").value, days: $("sDays").value || null }),
+			});
+			if (!r.ok) { alert("יצירת הקישור נכשלה"); return; }
+			const s = await r.json();
+			const copied = await copy(s.url);
+			const box = $("newLink");
+			box.hidden = false;
+			box.textContent = (copied ? "הקישור הועתק. " : "") + s.url +
+				($("sPass").value ? `\nסיסמה: ${$("sPass").value} (שלח אותה ללקוח בנפרד)` : "");
+			box.style.whiteSpace = "pre-wrap";
+			$("sLabel").value = ""; $("sPass").value = "";
+			loadShares();
+		};
+		$("shareClose").onclick = () => $("shareDlg").close();
+
+		$("logout").onclick = async () => { await fetch("/logout", { method: "POST" }); location.href = "/login"; };
+
+		(async () => {
+			me = await (await fetch("/api/me")).json();
+			if (me.role === "admin") {
+				$("who").textContent = me.user;
+				$("logout").hidden = false;
+			}
+			const list = await (await fetch("/api/projects")).json();
+			const main = $("list");
+			if (!list.length) { main.innerHTML = '<p class="empty">אין פרויקטים זמינים.</p>'; return; }
+			for (const p of list) {
+				const card = document.createElement("div");
+				card.className = "card";
+				const a = document.createElement("a");
+				a.href = `/p/${encodeURIComponent(p.name)}`;
+				const thumb = document.createElement("div");
+				thumb.className = "thumb";
+				thumb.style.backgroundImage = `url("/projects/${encodeURIComponent(p.name)}/data/map_0.png")`;
+				a.append(thumb);
+				const body = document.createElement("div");
+				body.className = "body";
+				const info = document.createElement("a");
+				info.className = "grow";
+				info.href = a.href;
+				const t = document.createElement("div"); t.className = "t"; t.textContent = p.title || p.name;
+				const m = document.createElement("div"); m.className = "m";
+				m.textContent = [p.scanned, p.panoramas ? `${p.panoramas} פנורמות` : ""].filter(Boolean).join(" · ");
+				info.append(t, m);
+				body.append(info);
+				if (me.role === "admin") {
+					const b = document.createElement("button");
+					b.className = "shareBtn"; b.textContent = "שיתוף";
+					b.onclick = () => openShare(p);
+					body.append(b);
+				}
+				card.append(a, body);
+				main.append(card);
+			}
+		})();
+	</script>
+</body>
+</html>
