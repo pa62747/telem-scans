@@ -120,9 +120,13 @@ button { font: inherit; color: inherit; }
 	display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 18px; max-width: calc(100vw - 24px);
 }
 #bar[hidden] { display: none; }
+#bar button[hidden] { display: none; }
 #bar button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 62px; padding: 6px 8px 4px; font-size: 12px; }
 #bar i { width: 1px; height: 34px; background: var(--line); margin: 0 4px; }
 #bar .modes { display: flex; gap: 2px; }
+#bar .kind { display: flex; gap: 2px; padding: 2px; border-radius: 12px; background: #eef2f6; }
+#bar .kind button { min-width: 74px; }
+#bar .kind button.active { background: var(--navy); color: #fff; }
 #btnTour { color: var(--ink) !important; }
 #btnTour svg { color: var(--gold); }
 #btnViews[aria-expanded="true"] { background: var(--hover); }
@@ -307,7 +311,7 @@ body:not(.potreeTools) #potree_sidebar_container { display: none !important; }
 	#btnShare { padding: 8px; }
 	#menu { top: 58px; left: 10px; }
 	#bar { bottom: 10px; padding: 4px; }
-	#bar button { min-width: 44px; padding: 7px 5px; }
+	#bar button, #bar .kind button { min-width: 40px; padding: 7px 4px; }
 	#bar button span { display: none; }
 	#bar i { margin: 0 2px; }
 	#strip { bottom: 70px; }

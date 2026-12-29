@@ -1,4 +1,5 @@
 ﻿import * as THREE from "/potree/libs/three.js/build/three.module.js";
+import { GLTFLoader } from "/potree/libs/three.js/loaders/GLTFLoader.js";
 
 const PROJECT = decodeURIComponent(location.pathname.split("/")[2]);
 const BASE = `/projects/${encodeURIComponent(PROJECT)}`;
@@ -27,7 +28,7 @@ viewer.setPointBudget(3_000_000);
 viewer.setBackground("none"); // transparent: the page's light backdrop shows through
 viewer.loadGUI(() => viewer.setLanguage("en"));
 
-const [me, meta, panos, map, pois, savedViews, autoViews] = await Promise.all([
+const [me, meta, panos, map, pois, savedViews, autoViews, meshInfo] = await Promise.all([
 	getJSON("/api/me"),
 	getJSON(`${BASE}/project.json`),
 	getJSON(`${BASE}/data/panos.json`),
@@ -35,6 +36,7 @@ const [me, meta, panos, map, pois, savedViews, autoViews] = await Promise.all([
 	getJSON(api("/pois")),
 	getJSON(api("/views")).catch(() => []),
 	getJSON(`${BASE}/data/views_auto.json`).catch(() => []),
+	getJSON(`${BASE}/data/mesh.json`).catch(() => null), // optional: tools/make_mesh.py
 ]);
 $("projTitle").textContent = meta.title || PROJECT;
 const IS_ADMIN = me.role === "admin";
@@ -63,6 +65,40 @@ if (!cloud) throw new Error("point cloud failed to load");
 
 // ---------------------------------------------------------------- panorama objects
 const scene = viewer.scene.scene;
+
+// ---------------------------------------------------------------- mesh model (optional)
+// Built by tools/make_mesh.py: mesh_body.glb + mesh_top.glb (ceiling), loaded on first use.
+let showMesh = false;
+const meshParts = { body: null, top: null };
+let meshLoading = null;
+function loadMesh() {
+	if (!meshLoading) {
+		const loader = new GLTFLoader();
+		const one = (part) => new Promise((resolve) => {
+			const info = meshInfo && meshInfo.parts[part];
+			if (!info || !info.triangles) return resolve(null);
+			loader.load(`${BASE}/data/${info.file}`, (g) => {
+				g.scene.visible = false;
+				scene.add(g.scene);
+				resolve(g.scene);
+			}, undefined, () => resolve(null));
+		});
+		meshLoading = Promise.all([one("body"), one("top")]).then(([b, t]) => {
+			meshParts.body = b; meshParts.top = t;
+			if (!b) meshLoading = null; // allow another try
+			return !!b;
+		});
+	}
+	return meshLoading;
+}
+// the model replaces the cloud in cloud mode; sections and measurements work on the cloud
+function applyMesh() {
+	const on = showMesh && mode === "cloud" && !sec.on && !!meshParts.body;
+	cloud.visible = !on;
+	if (on && ceiling) ceiling.visible = false;
+	if (meshParts.body) meshParts.body.visible = on;
+	if (meshParts.top) meshParts.top.visible = on && !ceilingHidden;
+}
 
 /** Sphere whose texture mapping follows the E57 spherical convention:
  *  u = (π − azimuth) / 2π, v = (π/2 − elevation) / π, in the camera's own frame. */
@@ -337,6 +373,9 @@ function enterCloud(animate = true, place = true) {
 	markers.visible = !sec.on;
 	applyNavControls();
 	setModeButtons();
+	currentViewId = null;
+	markCurrentCard();
+	showWhere("ענן נקודות"); // callers that go to a named view set their own title afterwards
 	if (place) {
 		const view = viewer.scene.view;
 		const dir = view.direction.clone();
@@ -400,8 +439,31 @@ function setNav(m) {
 }
 document.querySelectorAll("[data-nav]").forEach((b) => b.addEventListener("click", () => setNav(b.dataset.nav)));
 
+// panoramas / point cloud / model
+async function setKind(kind) {
+	if (kind === "pano") return setNav("walk");
+	endTour();
+	if (kind === "mesh" && !meshParts.body) {
+		hint("טוען את המודל…");
+		const ok = await loadMesh();
+		hint(ok ? "" : "טעינת המודל נכשלה");
+		if (!ok) { setTimeout(() => hint(""), 2500); return; }
+	}
+	showMesh = kind === "mesh";
+	if (mode === "pano") setNav("rotate");
+	else setModeButtons();
+	showWhere(showMesh ? "מודל תלת־ממדי" : "ענן נקודות");
+}
+$("btnPano").addEventListener("click", () => setKind("pano"));
+$("btnCloud").addEventListener("click", () => setKind("cloud"));
+$("btnMesh").addEventListener("click", () => setKind("mesh"));
+$("btnMesh").hidden = !meshInfo;
+
 function setModeButtons() {
-	const active = sec.on && sec.ortho ? null : navMode;
+	$("btnPano").classList.toggle("active", mode === "pano");
+	$("btnCloud").classList.toggle("active", mode === "cloud" && !(showMesh && !sec.on));
+	$("btnMesh").classList.toggle("active", mode === "cloud" && showMesh && !sec.on);
+	const active = mode !== "cloud" || (sec.on && sec.ortho) ? null : navMode;
 	document.querySelectorAll("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === active));
 	$("btnCeiling").disabled = mode !== "cloud" || sec.on;
 	$("mTurn").querySelector("span").textContent = mode === "pano" ? "הסתובבות לאחור" : "מבט מהצד השני";
@@ -413,6 +475,7 @@ function setModeButtons() {
 let ceilingHidden = true;
 function applyCeiling() {
 	if (ceiling) ceiling.visible = sec.on || !(mode === "cloud" && ceilingHidden);
+	applyMesh();
 	$("btnCeiling").classList.toggle("on", !ceilingHidden);
 }
 
@@ -448,6 +511,13 @@ let tool = null; // null | "measure" | "poi"
 function canvasMouse(e) {
 	const r = dom.getBoundingClientRect();
 	return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+}
+// measuring and placing points pick on the point cloud, so the model gives way to it
+function leaveMeshForTool() {
+	if (!showMesh || mode !== "cloud") return;
+	showMesh = false;
+	setModeButtons();
+	showWhere("ענן נקודות");
 }
 function hitObjects(e, group) {
 	const m = canvasMouse(e);
@@ -527,6 +597,7 @@ document.querySelectorAll("[data-measure]").forEach((btn) => {
 		endTool();
 		endTour();
 		const kind = btn.dataset.measure;
+		leaveMeshForTool();
 		tool = "measure";
 		btn.classList.add("active");
 		$("btnMeasure").classList.add("active");
@@ -928,6 +999,7 @@ async function openSection(kind) {
 function closeSection() {
 	if (!sec.on) return;
 	sec.on = false;
+	if (mode === "cloud") showWhere(showMesh ? "מודל תלת־ממדי" : "ענן נקודות");
 	viewer.scene.removeVolume(sec.vol);
 	viewer.setClipTask(Potree.ClipTask.HIGHLIGHT); // Potree's default; no effect without clip boxes
 	viewer.setCameraMode(Potree.CameraMode.PERSPECTIVE);
@@ -1039,6 +1111,7 @@ function goToPoint(v) {
 $("btnAddPoi").addEventListener("click", () => {
 	viewer.dispatchEvent({ type: "cancel_insertions" });
 	endTool();
+	leaveMeshForTool();
 	tool = "poi";
 	$("btnAddPoi").classList.add("active");
 	hint(HINTS.poi);
@@ -1218,7 +1291,7 @@ async function goToView(v, duration = 1500) {
 	}
 	if (sec.on) closeSection();
 	const f = v.kind === "home" ? homeFrame() : { cam: v.cam, target: v.target };
-	if (mode === "pano") enterCloud(false, false);
+	if (mode === "pano") { enterCloud(false, false); currentViewId = v.id; markCurrentCard(); }
 	viewer.setFOV(70);
 	navMode = "rotate";
 	applyNavControls();
@@ -1473,7 +1546,7 @@ function stateHash() {
 	const f = (n) => n.toFixed(3);
 	if (mode === "pano" && current) return `#pano=${current.id}&yaw=${f(v.yaw)}&pitch=${f(v.pitch)}&fov=${Math.round(viewer.getFOV())}`;
 	const t = v.getPivot();
-	return `#cam=${[v.position.x, v.position.y, v.position.z].map(f)}&target=${[t.x, t.y, t.z].map(f)}`;
+	return `#cam=${[v.position.x, v.position.y, v.position.z].map(f)}&target=${[t.x, t.y, t.z].map(f)}${showMesh ? "&model=1" : ""}`;
 }
 // read the link before anything can rewrite it; keep it in step only once the first view is set
 const h = new URLSearchParams(location.hash.slice(1));
@@ -1507,6 +1580,7 @@ if (h.get("pano") && panoById.has(h.get("pano"))) {
 	viewer.scene.view.setView(h.get("cam").split(",").map(Number), h.get("target").split(",").map(Number));
 	setModeButtons();
 	showWhere("מבט תלת־ממדי");
+	if (h.get("model") && meshInfo) await setKind("mesh");
 } else {
 	await goToView(homeView, 0); // open on the whole building, like the cover picture
 }

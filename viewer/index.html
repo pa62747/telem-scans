@@ -92,11 +92,16 @@
 		<button id="btnTour" title="סיור אוטומטי בין התצוגות"><svg viewBox="0 0 24 24"><path d="M7 4.5v15L19.5 12z" fill="currentColor" stroke="none"/></svg><span>סיור</span></button>
 		<button id="btnViews" aria-expanded="false" aria-controls="strip" title="תצוגות"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>תצוגות</span></button>
 		<i></i>
+		<div class="kind" role="group" aria-label="סוג התצוגה">
+			<button id="btnPano" title="תמונות 360° מנקודות הצילום"><svg viewBox="0 0 24 24"><path d="M2.5 6.5c6.3 1.6 12.7 1.6 19 0v11c-6.3-1.6-12.7-1.6-19 0z"/><path d="m6 15.2 3.5-4 3 3 2-2 3.5 3.3"/></svg><span>פנורמות</span></button>
+			<button id="btnCloud" title="ענן הנקודות בתלת־ממד"><svg viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5" cy="9" r="1.5"/><circle cx="9.5" cy="5.5" r="1.5"/><circle cx="10" cy="11" r="1.5"/><circle cx="15" cy="7.5" r="1.5"/><circle cx="19" cy="11" r="1.5"/><circle cx="6" cy="15" r="1.5"/><circle cx="12" cy="16.5" r="1.5"/><circle cx="16" cy="13" r="1.5"/><circle cx="17.5" cy="18" r="1.5"/><circle cx="8.5" cy="19.5" r="1.5"/></g></svg><span>ענן נקודות</span></button>
+			<button id="btnMesh" hidden title="מודל משטחים שנבנה אוטומטית מהסריקה"><svg viewBox="0 0 24 24"><path d="M12 2.8 3.5 7.6v8.8l8.5 4.8 8.5-4.8V7.6z"/><path d="M3.5 7.6 12 12.4l8.5-4.8M12 12.4v8.8"/></svg><span>מודל</span></button>
+		</div>
+		<i></i>
 		<div class="modes">
 			<button id="navRotate" data-nav="rotate" title="סיבוב סביב המודל"><svg viewBox="0 0 24 24"><path d="M17 8.4c3 .8 5 2.1 5 3.6 0 2.8-4.5 5-10 5S2 14.8 2 12s4.5-5 10-5"/><path d="m9.5 4.5 2.5 2.5-2.5 2.5"/></svg><span>סיבוב</span></button>
 			<button id="navPan" data-nav="pan" title="הזזת המודל"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg><span>הזזה</span></button>
 			<button id="navFly" data-nav="fly" title="טיסה חופשית בתוך הסריקה"><svg viewBox="0 0 24 24"><path d="M21.5 2.5 10.5 13.5M21.5 2.5l-7 19-4-8-8-4z"/></svg><span>טיסה</span></button>
-			<button id="navWalk" data-nav="walk" title="הליכה בין נקודות הצילום, בגובה העיניים"><svg viewBox="0 0 24 24"><circle cx="13.5" cy="4" r="2"/><path d="M13 7.5 11 13.5l3 3V21M11 13.5 8.5 20.5M10.5 9 7 12M13 8l4 3.5"/></svg><span>הליכה</span></button>
 		</div>
 		<i></i>
 		<button id="btnFull" title="מסך מלא"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>מסך מלא</span></button>
@@ -205,10 +210,12 @@
 	<dialog id="helpDialog" dir="rtl">
 		<form method="dialog"><button class="close" aria-label="סגירה">✕</button></form>
 		<h2>איך מטיילים בסריקה</h2>
-		<h3>הליכה</h3>
+		<h3>פנורמות וענן נקודות</h3>
+		<p>המתג בסרגל התחתון עובר בין תמונות 360° מנקודות הצילום, ענן הנקודות בתלת־ממד, ומודל משטחים (כשיש לפרויקט מודל). מדידות וחתכים נעשים על ענן הנקודות.</p>
+		<h3>פנורמות</h3>
 		<p>מבט מנקודות הצילום, בגובה העיניים. גרירה מסובבת את המבט, הגלגלת או + / − מקרבים. לחיצה על עיגול על הרצפה עוברת לנקודה הבאה, ולחיצה כפולה על מקום בתמונה קופצת לנקודה הקרובה אליו.</p>
 		<h3>סיבוב והזזה</h3>
-		<p>מבט על כל המבנה, בלי תקרות. ב"סיבוב" גרירה מסובבת את המודל, ב"הזזה" גרירה מזיזה אותו. הגלגלת מקרבת. לחיצה כפולה על מקום מתקרבת אליו.</p>
+		<p>בענן הנקודות: מבט על כל המבנה, בלי תקרות. ב"סיבוב" גרירה מסובבת את המודל, ב"הזזה" גרירה מזיזה אותו. הגלגלת מקרבת. לחיצה כפולה על מקום מתקרבת אליו.</p>
 		<h3>טיסה</h3>
 		<p>תנועה חופשית בתוך הסריקה: גרירה מסובבת את המבט, המקשים W A S D זזים, R ו-F עולים ויורדים.</p>
 		<h3>תצוגות וסיור</h3>
