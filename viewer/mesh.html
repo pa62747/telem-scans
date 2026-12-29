@@ -211,7 +211,7 @@
     });
 
     const BASE = "/projects/" + location.pathname.split("/")[2] + "/"; // page address: /p/<project>
-    const mesh = new IntegratedMeshLayer({ url: location.origin + BASE + "Mesh/SceneServer/layers/0" });
+    const mesh = new IntegratedMeshLayer({ url: location.origin + BASE + (touch ? "Mesh" : "MeshJpg") + "/SceneServer/layers/0" });
 
     // Bare-earth heights from the Drone2Map solution points (1 m grid, see README). Used to refine the
     // global DEM where the mesh is, and by walk mode as a fallback.
@@ -433,6 +433,9 @@
         }
       });
       window.view = view;
+      // Show the finest detail level from further away than the default (1). Not a documented setting,
+      // so a future API version may ignore it; the model then simply looks as it did before.
+      try { view.qualitySettings.sceneService.integratedMesh.lodFactor = touch ? 1 : 3; } catch (e) { console.warn(e); }
       window.viewerDebug = { terrain: (x, y) => surfaceAt(x, y) }; // used by test/browser.js
 
       if (touch) view.ui.remove(["zoom", "navigation-toggle"]); // fingers do both

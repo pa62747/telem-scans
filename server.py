@@ -381,15 +381,20 @@ def mesh_layer(name):
     return layer
 
 
-@app.route("/projects/<name>/Mesh/SceneServer", defaults={"rest": ""})
-@app.route("/projects/<name>/Mesh/SceneServer/<path:rest>")
+# MeshJpg is the same model, but its description offers only the sharper JPG textures. With "Mesh"
+# the browser picks the KTX2 ones: more compressed, and lighter on the memory of phones.
+@app.route("/projects/<name>/<any(Mesh, MeshJpg):service>/SceneServer", defaults={"rest": ""})
+@app.route("/projects/<name>/<any(Mesh, MeshJpg):service>/SceneServer/<path:rest>")
 @view_required
-def mesh_service(name, rest):
+def mesh_service(name, service, rest):
     rest = rest.strip("/")
     if rest in ("", "layers/0"):
         layer = mesh_layer(name)
+        if service == "MeshJpg":
+            for d in layer.get("textureSetDefinitions", []):
+                d["formats"] = [f for f in d["formats"] if f["format"] == "jpg"] or d["formats"]
         return jsonify(layer if rest else {
-            "serviceName": "Mesh", "name": "Mesh", "currentVersion": 11.3, "serviceVersion": "1.9",
+            "serviceName": service, "name": service, "currentVersion": 11.3, "serviceVersion": "1.9",
             "supportedBindings": ["REST"], "layers": [layer]})
     if not rest.startswith("layers/0/"):
         abort(404)
