@@ -47,6 +47,8 @@
 			<button id="btnClear" title="מחיקת כל המדידות">✕</button>
 		</div>
 		<div class="sep"></div>
+		<button id="btnSection" title="חתך אופקי או אנכי שאפשר להזיז בבניין">✂ חתך</button>
+		<div class="sep"></div>
 		<button id="btnAddPoi">📍 נקודת עניין</button>
 		<button id="btnPoiList">רשימה</button>
 		<div class="spacer"></div>
@@ -72,6 +74,52 @@
 		<div class="panelHead"><span>נקודות עניין</span><button id="btnPoiClose">✕</button></div>
 		<ul id="poiList"></ul>
 	</aside>
+
+	<section id="sectionPanel" dir="rtl" hidden>
+		<div class="panelHead"><span>חתך</span><button id="btnSectionClose" title="סגירת החתך">✕</button></div>
+		<div class="secBody">
+			<div class="segRow">
+				<button id="secH" class="seg">אופקי (תוכנית)</button>
+				<button id="secV" class="seg">אנכי (חזית)</button>
+			</div>
+
+			<div class="row"><span id="secPosLabel">גובה החתך</span><output id="secPosOut"></output></div>
+			<div class="sliderRow">
+				<button id="secMinus" title="הזזה של 5 ס&quot;מ (Shift: 50 ס&quot;מ)">−</button>
+				<input type="range" id="secPos" step="0.01">
+				<button id="secPlus" title="הזזה של 5 ס&quot;מ (Shift: 50 ס&quot;מ)">+</button>
+			</div>
+
+			<div class="row"><span>עובי הפרוסה</span><output id="secThickOut"></output></div>
+			<input type="range" id="secThick" min="0" max="100" step="0.5">
+
+			<div id="secAngleBox">
+				<div class="row"><span title="כיוון המבט במעלות, 0 = למעלה במפה, עם כיוון השעון">כיוון המבט</span><output id="secAngleOut"></output></div>
+				<input type="range" id="secAngle" min="0" max="359.5" step="0.5">
+				<div class="btnRow">
+					<button id="secAlign" title="כיוון החתך במקביל לקירות הבניין">יישור לקירות</button>
+					<button id="secRotate">סיבוב 90°</button>
+					<button id="secFlip" title="מבט מהצד השני של החתך">היפוך</button>
+				</div>
+			</div>
+
+			<label class="check"><input type="checkbox" id="secRest"> <span id="secRestLabel">כל מה שמתחת לחתך</span></label>
+
+			<div class="segRow">
+				<button id="secOrtho" class="seg" title="מבט ישר על החתך, בלי פרספקטיבה. גרירה מזיזה, גלגלת מגדילה">מבט ניצב</button>
+				<button id="sec3d" class="seg" title="מבט תלת-ממדי חופשי על החתך">תלת-ממד</button>
+			</div>
+			<div class="tip">אפשר למדוד ישירות על החתך. מקשי החיצים מזיזים את החתך.</div>
+		</div>
+	</section>
+
+	<section id="measureInfo" dir="rtl" hidden>
+		<div class="panelHead"><span>פירוק מדידות (מטר)</span><button id="btnMeasureInfoClose" title="הסתרה">✕</button></div>
+		<table>
+			<thead><tr><th></th><th title="המרחק הישר בין הנקודות">משופע</th><th title="המרחק במישור, בלי הפרש הגובה">אופקי</th><th title="הפרש הגובה מהנקודה הראשונה לשנייה">הפרש גובה</th><th>שיפוע</th></tr></thead>
+			<tbody id="measureRows"></tbody>
+		</table>
+	</section>
 
 	<dialog id="poiDialog" dir="rtl">
 		<form method="dialog">

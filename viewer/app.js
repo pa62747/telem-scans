@@ -241,6 +241,7 @@ function updateDiscs() {
 }
 
 async function enterPano(p, { look = null, animate = true } = {}) {
+	if (sec.on) closeSection(); // a slice would also clip what measurements can snap to
 	const token = ++loadToken;
 	const view = viewer.scene.view;
 	const wasPano = mode === "pano";
@@ -311,7 +312,7 @@ async function enterPano(p, { look = null, animate = true } = {}) {
 	applyBestTexture();
 }
 
-function enterCloud() {
+function enterCloud(animate = true) {
 	if (mode === "cloud") return;
 	loadToken++;
 	mode = "cloud";
@@ -324,7 +325,7 @@ function enterCloud() {
 	const here = view.position.clone();
 	const pos = here.clone().sub(dir.clone().setZ(0).normalize().multiplyScalar(6)).add(new THREE.Vector3(0, 0, 5));
 	viewer.setControls(viewer.orbitControls);
-	view.setView(pos.toArray(), here.toArray(), 700);
+	view.setView(pos.toArray(), here.toArray(), animate ? 700 : 0);
 	drawMapState();
 	saveHashSoon();
 }
@@ -332,15 +333,15 @@ function enterCloud() {
 function setModeButtons() {
 	$("btnPano").classList.toggle("active", mode === "pano");
 	$("btnCloud").classList.toggle("active", mode === "cloud");
-	$("btnCeiling").hidden = mode !== "cloud";
+	$("btnCeiling").hidden = mode !== "cloud" || sec.on;
 	applyCeiling();
 }
 
 // "dollhouse": in cloud mode the ceiling cloud (split off by prepare_viewer.py) is hidden.
-// In pano mode it stays visible so measurements can snap to the ceiling.
+// In pano mode it stays visible so measurements can snap to the ceiling; a section shows it too.
 let ceilingHidden = true;
 function applyCeiling() {
-	if (ceiling) ceiling.visible = !(mode === "cloud" && ceilingHidden);
+	if (ceiling) ceiling.visible = sec.on || !(mode === "cloud" && ceilingHidden);
 	$("btnCeiling").classList.toggle("active", !ceilingHidden);
 }
 
@@ -395,7 +396,10 @@ dom.addEventListener("dblclick", (e) => {
 	const p = nearestPano(loc.x, loc.y, loc.z);
 	if (p && p !== current) enterPano(p);
 });
+const lastMouse = { x: 0, y: 0 }; // for zooming toward the cursor in the section view
 dom.addEventListener("pointermove", (e) => {
+	const m = canvasMouse(e);
+	lastMouse.x = m.x; lastMouse.y = m.y;
 	if (e.buttons) return;
 	const group = mode === "pano" ? discs : markers;
 	const hot = hitObjects(e, group)[0];
@@ -455,6 +459,406 @@ $("btnClear").addEventListener("click", () => {
 });
 window.addEventListener("keydown", (e) => {
 	if (e.key === "Escape") { viewer.dispatchEvent({ type: "cancel_insertions" }); endTool(); }
+});
+
+// ---------------------------------------------------------------- distance breakdown
+// For distance and height measurements: slope distance, horizontal distance, height
+// difference and grade per segment, in a table and as dashed legs in the 3D view.
+const legs = new THREE.Group();
+scene.add(legs);
+const legMat = (color) => new THREE.LineDashedMaterial({ color, dashSize: 0.05, gapSize: 0.035, depthTest: false, transparent: true });
+const legH = legMat(0x4dabf7), legV = legMat(0x69db7c);
+function addLeg(a, b, mat) {
+	const g = new THREE.BufferGeometry().setFromPoints([a, b]);
+	const l = new THREE.Line(g, mat);
+	l.computeLineDistances();
+	l.renderOrder = 30;
+	l.frustumCulled = false;
+	legs.add(l);
+}
+function breakdown(a, b) {
+	const dz = b.z - a.z, h = Math.hypot(b.x - a.x, b.y - a.y);
+	return { slope: a.distanceTo(b), h, dz };
+}
+const num = (v) => v.toFixed(3);
+const signed = (v) => (v > 0.0005 ? "+" : v < -0.0005 ? "−" : "") + Math.abs(v).toFixed(3);
+function grade(h, dz) {
+	if (h < 0.001) return "אנכי";
+	return `${signed((dz / h) * 100).replace(/(\.\d)\d\d$/, "$1")}% · ${Math.abs(THREE.MathUtils.radToDeg(Math.atan2(dz, h))).toFixed(1)}°`;
+}
+function cell(tr, text, cls = "n") {
+	const td = document.createElement("td");
+	td.className = cls;
+	td.textContent = text;
+	tr.append(td);
+}
+let measureSig = "", measureCount = 0, measureInfoClosed = false;
+function updateMeasureInfo() {
+	const ms = viewer.scene.measurements.filter((m) => (m.name === "Distance" || m.name === "Height") && m.points.length >= 2);
+	const sig = ms.map((m) => m.points.map((p) => p.position.toArray().map(num).join(",")).join(";")).join("|");
+	if (sig === measureSig) return;
+	if (ms.length > measureCount) measureInfoClosed = false; // a new measurement shows the panel again
+	measureCount = ms.length;
+	measureSig = sig;
+	while (legs.children.length) { const l = legs.children[0]; l.geometry.dispose(); legs.remove(l); }
+	const rows = $("measureRows");
+	rows.innerHTML = "";
+	$("measureInfo").hidden = !ms.length || measureInfoClosed;
+	let nDist = 0, nHeight = 0;
+	for (const m of ms) {
+		const pts = m.points.map((p) => p.position);
+		const isHeight = m.name === "Height";
+		const head = document.createElement("tr");
+		head.className = "title";
+		cell(head, isHeight ? `גובה ${++nHeight}` : `מרחק ${++nDist}`, "");
+		head.firstChild.colSpan = 5;
+		rows.append(head);
+		let sum = { slope: 0, h: 0 };
+		for (let k = 1; k < pts.length; k++) {
+			const a = pts[k - 1], b = pts[k], r = breakdown(a, b);
+			sum.slope += r.slope; sum.h += r.h;
+			const tr = document.createElement("tr");
+			cell(tr, pts.length > 2 ? `קטע ${k}` : "", "");
+			cell(tr, num(r.slope));
+			cell(tr, num(r.h), "n h");
+			cell(tr, signed(r.dz), "n v");
+			cell(tr, grade(r.h, r.dz));
+			rows.append(tr);
+			// right-angle legs: horizontal at the lower point's height, then straight up
+			const [lo, hi] = a.z <= b.z ? [a, b] : [b, a];
+			const corner = new THREE.Vector3(hi.x, hi.y, lo.z);
+			if (r.h > 0.01) addLeg(lo, corner, legH);
+			if (Math.abs(r.dz) > 0.01) addLeg(corner, hi, legV);
+		}
+		if (pts.length > 2) {
+			const tr = document.createElement("tr");
+			tr.className = "total";
+			cell(tr, "סה״כ", "");
+			cell(tr, num(sum.slope));
+			cell(tr, num(sum.h), "n h");
+			cell(tr, signed(pts[pts.length - 1].z - pts[0].z), "n v");
+			cell(tr, "");
+			rows.append(tr);
+		}
+	}
+}
+viewer.addEventListener("update", updateMeasureInfo);
+$("btnMeasureInfoClose").addEventListener("click", () => { measureInfoClosed = true; $("measureInfo").hidden = true; });
+
+// ---------------------------------------------------------------- section (sweeping slice)
+// A thin box that only lets the points inside it through (Potree clip box, SHOW_INSIDE),
+// swept with a slider: horizontal = plan cut at a height, vertical = cut along a line.
+const sec = {
+	on: false, kind: "h",
+	z: 0,                       // horizontal: height of the cut (absolute Z)
+	p: new THREE.Vector2(),     // vertical: a point on the cut line
+	az: 90, azSet: false,       // vertical: viewing direction, degrees clockwise from map-up (+Y)
+	thick: 0.1, rest: false, ortho: true,
+	vol: null, bounds: null, wallAz: null,
+};
+const clamp = THREE.MathUtils.clamp;
+const secNormal = () => {
+	const a = THREE.MathUtils.degToRad(sec.az);
+	return new THREE.Vector2(Math.sin(a), Math.cos(a)); // the viewing direction, across the cut
+};
+const secRight = (n) => new THREE.Vector2(n.y, -n.x); // along the cut, screen-right when looking along n
+function xyCorners() {
+	const b = sec.bounds;
+	return [[b.min.x, b.min.y], [b.max.x, b.min.y], [b.min.x, b.max.y], [b.max.x, b.max.y]];
+}
+function spanAlong(v) {
+	const s = xyCorners().map(([x, y]) => v.x * x + v.y * y);
+	return [Math.min(...s), Math.max(...s)];
+}
+
+// tight bounds of the actual points (the octree's own box is a padded cube)
+async function loadBounds() {
+	if (sec.bounds) return;
+	const b = new THREE.Box3();
+	for (const dir of ["cloud", "cloud_top"]) {
+		const m = await getJSON(`${BASE}/${dir}/metadata.json`).catch(() => null);
+		const pos = m && m.attributes && m.attributes.find((a) => a.name === "position");
+		if (pos && pos.min && pos.max) b.union(new THREE.Box3(new THREE.Vector3(...pos.min), new THREE.Vector3(...pos.max)));
+	}
+	sec.bounds = b.isEmpty() ? cloud.getBoundingBoxWorld() : b;
+}
+
+// main wall direction from the plan map: the angle whose projections of the wall pixels give
+// the sharpest peaks (walls of one family line up). Returns the azimuth of a wall normal.
+async function wallAzimuth() {
+	if (sec.wallAz !== null) return sec.wallAz;
+	sec.wallAz = 90;
+	try {
+		const img = new Image();
+		img.src = `${BASE}/data/${map.levels[level].image}`;
+		await img.decode();
+		const w = img.naturalWidth, h = img.naturalHeight;
+		const c = document.createElement("canvas");
+		c.width = w; c.height = h;
+		const g = c.getContext("2d");
+		g.drawImage(img, 0, 0);
+		const d = g.getImageData(0, 0, w, h).data;
+		const xs = [], ys = [];
+		for (let i = 0, k = 0; i < w * h; i++, k += 4) {
+			if (d[k + 3] > 0 && d[k] < 150) { xs.push(i % w); ys.push(-Math.floor(i / w)); } // wall pixels
+		}
+		const stride = Math.max(1, Math.floor(xs.length / 60000));
+		let best = 0, bestScore = -1;
+		for (let s = 0; s < 180; s++) {
+			let score = 0;
+			for (const a of [s * 0.5, s * 0.5 + 90]) {
+				const r = THREE.MathUtils.degToRad(a), cx = Math.cos(r), cy = Math.sin(r);
+				const hist = new Map();
+				for (let i = 0; i < xs.length; i += stride) {
+					const bin = Math.floor(xs[i] * cx + ys[i] * cy);
+					hist.set(bin, (hist.get(bin) || 0) + 1);
+				}
+				for (const v of hist.values()) score += v * v;
+			}
+			if (score > bestScore) { bestScore = score; best = s * 0.5; }
+		}
+		sec.wallAz = 90 - best; // map angle (from +X, counter-clockwise) to azimuth
+	} catch { /* keep the default */ }
+	return sec.wallAz;
+}
+// the wall-aligned direction (every 90°) closest to the given azimuth
+function snapToWalls(az) {
+	const base = sec.wallAz ?? 90;
+	const k = Math.round((az - base) / 90);
+	return (((base + k * 90) % 360) + 360) % 360;
+}
+
+function updateSection() {
+	const b = sec.bounds, v = sec.vol, pad = 1;
+	const c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
+	if (sec.kind === "h") {
+		let z0 = sec.z - sec.thick / 2, z1 = sec.z + sec.thick / 2;
+		if (sec.rest) { z0 = b.min.z - pad; z1 = sec.z; }
+		v.rotation.set(0, 0, 0);
+		v.position.set(c.x, c.y, (z0 + z1) / 2);
+		v.scale.set(size.x + 2 * pad, size.y + 2 * pad, Math.max(0.005, z1 - z0));
+	} else {
+		const n = secNormal(), r = secRight(n);
+		const s = n.dot(sec.p);
+		let s0 = s - sec.thick / 2, s1 = s + sec.thick / 2;
+		if (sec.rest) { s0 = s; s1 = spanAlong(n)[1] + pad; } // everything beyond the cut, seen from the front
+		const t = r.x * c.x + r.y * c.y, sm = (s0 + s1) / 2;
+		v.rotation.set(0, 0, Math.atan2(n.y, n.x)); // box x axis across the cut
+		v.position.set(n.x * sm + r.x * t, n.y * sm + r.y * t, c.z);
+		v.scale.set(Math.max(0.005, s1 - s0), Math.hypot(size.x, size.y) + 2 * pad, size.z + 2 * pad);
+	}
+	v.updateMatrixWorld(true);
+	syncSectionUI();
+	drawMapState();
+}
+
+const thickFromSlider = (x) => 0.02 * Math.pow(250, x / 100); // 2 cm … 5 m
+const sliderFromThick = (t) => (100 * Math.log(t / 0.02)) / Math.log(250);
+const cmOrM = (t) => (t < 1 ? `${Math.round(t * 100)} ס"מ` : `${t.toFixed(2)} מ'`);
+
+function syncSectionUI() {
+	const b = sec.bounds, horiz = sec.kind === "h";
+	$("secH").classList.toggle("active", horiz);
+	$("secV").classList.toggle("active", !horiz);
+	$("secAngleBox").hidden = horiz;
+	$("secRestLabel").textContent = horiz ? "כל מה שמתחת לחתך" : "כל מה שמאחורי החתך";
+	$("secRest").checked = sec.rest;
+	$("secOrtho").classList.toggle("active", sec.ortho);
+	$("sec3d").classList.toggle("active", !sec.ortho);
+	const pos = $("secPos");
+	if (horiz) {
+		pos.min = b.min.z.toFixed(2); pos.max = b.max.z.toFixed(2); pos.value = sec.z;
+		const floor = map.levels[level].z;
+		$("secPosLabel").textContent = "גובה החתך מעל הרצפה";
+		$("secPosOut").textContent = `${(sec.z - floor).toFixed(2)} מ'  (Z ${sec.z.toFixed(2)})`;
+	} else {
+		const n = secNormal(), [smin, smax] = spanAlong(n), s = n.dot(sec.p);
+		pos.min = smin.toFixed(2); pos.max = smax.toFixed(2); pos.value = s;
+		$("secPosLabel").textContent = "מיקום החתך";
+		$("secPosOut").textContent = `${(s - smin).toFixed(2)} / ${(smax - smin).toFixed(1)} מ'`;
+		$("secAngle").value = sec.az;
+		$("secAngleOut").textContent = `${sec.az.toFixed(1)}°`;
+	}
+	$("secThick").value = sliderFromThick(sec.thick);
+	$("secThickOut").textContent = sec.rest ? "—" : cmOrM(sec.thick);
+	$("secThick").disabled = sec.rest;
+}
+
+// move the cut to an absolute position along its slider axis
+function setSectionPos(value) {
+	const b = sec.bounds;
+	if (sec.kind === "h") {
+		sec.z = clamp(value, b.min.z, b.max.z);
+	} else {
+		const n = secNormal(), [smin, smax] = spanAlong(n);
+		const s = clamp(value, smin, smax);
+		sec.p.addScaledVector(n, s - n.dot(sec.p));
+	}
+	updateSection();
+}
+function nudgeSection(delta) {
+	setSectionPos(sec.kind === "h" ? sec.z + delta : secNormal().dot(sec.p) + delta);
+}
+function setSectionAz(az) {
+	sec.az = ((az % 360) + 360) % 360;
+	// keep the cut line inside the building when it turns
+	const n = secNormal(), [smin, smax] = spanAlong(n), s = n.dot(sec.p);
+	sec.p.addScaledVector(n, clamp(s, smin, smax) - s);
+	updateSection();
+	if (sec.ortho) sectionView();
+}
+
+// 2D drawing view: orthographic camera looking straight at the cut
+class OrthoControls extends Potree.EventDispatcher {
+	constructor(viewer) {
+		super();
+		this.viewer = viewer;
+		this.sceneControls = new THREE.Scene();
+		this.enabled = false;
+		this.addEventListener("drag", (e) => {
+			if (e.drag.object !== null) return; // dragging a measurement marker
+			const view = viewer.scene.view, wpp = (2 * view.radius) / dom.clientWidth;
+			view.pan(-e.drag.lastDrag.x * wpp, e.drag.lastDrag.y * wpp);
+		});
+		this.addEventListener("mousewheel", (e) => {
+			// zoom toward the cursor: the point under it stays in place
+			const view = viewer.scene.view, aspect = dom.clientWidth / dom.clientHeight;
+			const r0 = view.radius, r1 = clamp(r0 * (e.delta > 0 ? 0.85 : 1 / 0.85), 0.3, 500);
+			const nx = (lastMouse.x / dom.clientWidth) * 2 - 1, ny = 1 - (lastMouse.y / dom.clientHeight) * 2;
+			view.pan(nx * (r0 - r1), (ny * (r0 - r1)) / aspect);
+			view.radius = r1;
+		});
+	}
+	setScene() {}
+	stop() {}
+	update() {}
+}
+const orthoControls = new OrthoControls(viewer);
+
+function sectionFrame() {
+	const b = sec.bounds, c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
+	if (sec.kind === "h") {
+		return { target: new THREE.Vector3(c.x, c.y, sec.z), halfW: size.x / 2, halfH: size.y / 2 };
+	}
+	const n = secNormal(), r = secRight(n), s = n.dot(sec.p), [t0, t1] = spanAlong(r), tm = (t0 + t1) / 2;
+	return { target: new THREE.Vector3(n.x * s + r.x * tm, n.y * s + r.y * tm, c.z), halfW: (t1 - t0) / 2, halfH: size.z / 2 };
+}
+function sectionView() {
+	sec.ortho = true;
+	const view = viewer.scene.view, aspect = dom.clientWidth / dom.clientHeight;
+	viewer.setCameraMode(Potree.CameraMode.ORTHOGRAPHIC);
+	viewer.setControls(orthoControls);
+	const { target, halfW, halfH } = sectionFrame();
+	if (sec.kind === "h") { view.yaw = 0; view.pitch = -Math.PI / 2; } // plan, map-up on top
+	else { view.yaw = -THREE.MathUtils.degToRad(sec.az); view.pitch = 0; }
+	// orthographic: radius sets the visible half-width; the camera sits on the target's line of sight
+	view.radius = Math.max(halfW, halfH * aspect) * 1.08 + 0.3;
+	view.position.copy(target).addScaledVector(view.direction, -view.radius);
+	syncSectionUI();
+}
+function section3D() {
+	sec.ortho = false;
+	viewer.setCameraMode(Potree.CameraMode.PERSPECTIVE);
+	viewer.setControls(viewer.orbitControls);
+	const { target, halfW, halfH } = sectionFrame();
+	const R = Math.max(halfW, halfH) * 1.05 + 2;
+	let pos;
+	if (sec.kind === "h") {
+		pos = target.clone().add(new THREE.Vector3(-0.25 * R, -0.75 * R, 0.85 * R));
+	} else {
+		const n = secNormal(), r = secRight(n);
+		pos = target.clone().add(new THREE.Vector3(-n.x * R + r.x * 0.45 * R, -n.y * R + r.y * 0.45 * R, 0.4 * R));
+	}
+	viewer.scene.view.setView(pos.toArray(), target.toArray(), 500);
+	syncSectionUI();
+}
+
+async function openSection(kind) {
+	if (mode === "pano") enterCloud(false);
+	await loadBounds();
+	const b = sec.bounds;
+	if (!sec.vol) {
+		sec.vol = new Potree.BoxVolume();
+		sec.vol.clip = true;
+		sec.vol.visible = false; // only clips; the cut itself is what you see
+		sec.vol.name = "section";
+	}
+	if (!sec.on) {
+		sec.on = true;
+		viewer.scene.addVolume(sec.vol);
+		viewer.setClipTask(Potree.ClipTask.SHOW_INSIDE);
+		sec.z = clamp(map.levels[level].z + 1.2, b.min.z, b.max.z); // usual plan cut height
+		const piv = viewer.scene.view.getPivot();
+		sec.p.set(clamp(piv.x, b.min.x, b.max.x), clamp(piv.y, b.min.y, b.max.y));
+		markers.visible = false; // panorama markers would clutter the drawing
+		$("sectionPanel").hidden = false;
+		$("btnSection").classList.add("active");
+		setModeButtons();
+	}
+	sec.kind = kind;
+	if (kind === "v" && !sec.azSet) {
+		await wallAzimuth();
+		sec.az = snapToWalls(THREE.MathUtils.radToDeg(-viewer.scene.view.yaw)); // the wall-facing direction nearest to the view
+		sec.azSet = true;
+	}
+	updateSection();
+	sec.ortho ? sectionView() : section3D();
+}
+function closeSection() {
+	if (!sec.on) return;
+	sec.on = false;
+	viewer.scene.removeVolume(sec.vol);
+	viewer.setClipTask(Potree.ClipTask.HIGHLIGHT); // Potree's default; no effect without clip boxes
+	viewer.setCameraMode(Potree.CameraMode.PERSPECTIVE);
+	if (viewer.getControls() === orthoControls) viewer.setControls(viewer.orbitControls);
+	markers.visible = mode === "cloud";
+	$("sectionPanel").hidden = true;
+	$("btnSection").classList.remove("active");
+	setModeButtons();
+	drawMapState();
+}
+
+function drawSectionOnMap() {
+	if (!secLayer) return;
+	secLayer.innerHTML = "";
+	if (!sec.on || sec.kind !== "v" || !sec.bounds) return;
+	const n = secNormal(), r = secRight(n), c = sec.bounds.getCenter(new THREE.Vector3());
+	const s = n.dot(sec.p), t = r.x * c.x + r.y * c.y;
+	const q = new THREE.Vector2(n.x * s + r.x * t, n.y * s + r.y * t); // middle of the cut line
+	const k = mapScale(), L = 400;
+	const [x0, y0] = toMap(q.x - r.x * L, q.y - r.y * L), [x1, y1] = toMap(q.x + r.x * L, q.y + r.y * L);
+	const line = document.createElementNS(svgNS, "line");
+	line.setAttribute("x1", x0); line.setAttribute("y1", y0); line.setAttribute("x2", x1); line.setAttribute("y2", y1);
+	line.setAttribute("class", "secLine");
+	line.setAttribute("stroke-width", 2.5 * k);
+	// arrow: which way the section view looks
+	const [qx, qy] = toMap(q.x, q.y), dx = n.x, dy = -n.y, px = -dy, py = dx;
+	const tri = document.createElementNS(svgNS, "path");
+	tri.setAttribute("d", `M${qx + dx * 16 * k},${qy + dy * 16 * k} L${qx + px * 8 * k},${qy + py * 8 * k} L${qx - px * 8 * k},${qy - py * 8 * k} Z`);
+	tri.setAttribute("class", "secArrow");
+	secLayer.append(line, tri);
+}
+
+$("btnSection").addEventListener("click", () => (sec.on ? closeSection() : openSection(sec.kind)));
+$("btnSectionClose").addEventListener("click", closeSection);
+$("secH").addEventListener("click", () => openSection("h"));
+$("secV").addEventListener("click", () => openSection("v"));
+$("secPos").addEventListener("input", (e) => setSectionPos(parseFloat(e.target.value)));
+$("secMinus").addEventListener("click", (e) => nudgeSection(e.shiftKey ? -0.5 : -0.05));
+$("secPlus").addEventListener("click", (e) => nudgeSection(e.shiftKey ? 0.5 : 0.05));
+$("secThick").addEventListener("input", (e) => { sec.thick = thickFromSlider(parseFloat(e.target.value)); updateSection(); });
+$("secAngle").addEventListener("input", (e) => setSectionAz(parseFloat(e.target.value)));
+$("secAlign").addEventListener("click", async () => { await wallAzimuth(); setSectionAz(snapToWalls(sec.az)); });
+$("secRotate").addEventListener("click", () => setSectionAz(sec.az + 90));
+$("secFlip").addEventListener("click", () => setSectionAz(sec.az + 180));
+$("secRest").addEventListener("change", (e) => { sec.rest = e.target.checked; updateSection(); });
+$("secOrtho").addEventListener("click", sectionView);
+$("sec3d").addEventListener("click", section3D);
+window.addEventListener("keydown", (e) => {
+	if (!sec.on || e.target.closest("input, textarea, select")) return;
+	const step = e.shiftKey ? 0.5 : 0.05;
+	if (e.key === "ArrowUp" || e.key === "ArrowRight") { nudgeSection(step); e.preventDefault(); }
+	else if (e.key === "ArrowDown" || e.key === "ArrowLeft") { nudgeSection(-step); e.preventDefault(); }
 });
 
 // ---------------------------------------------------------------- points of interest
@@ -557,11 +961,13 @@ $("levelSel").hidden = map.levels.length < 2;
 $("levelSel").addEventListener("change", (e) => { level = +e.target.value; drawMap(); applyCeiling(); });
 
 const panoDots = new Map();
-let coneEl = null, poiLayer = null;
+let coneEl = null, poiLayer = null, secLayer = null;
 function drawMap() {
 	$("mapImg").src = `${BASE}/data/${map.levels[level].image}`;
 	svg.innerHTML = "";
 	panoDots.clear();
+	secLayer = document.createElementNS(svgNS, "g");
+	svg.append(secLayer);
 	poiLayer = document.createElementNS(svgNS, "g");
 	coneEl = document.createElementNS(svgNS, "path");
 	coneEl.setAttribute("class", "cone");
@@ -599,6 +1005,7 @@ function drawMapState() {
 		r.setAttribute("class", "poi");
 		poiLayer.append(r);
 	}
+	drawSectionOnMap();
 	drawCone();
 }
 let lastCone = "";
