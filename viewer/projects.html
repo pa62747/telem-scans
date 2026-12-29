@@ -176,6 +176,7 @@
 				const thumb = document.createElement("div");
 				thumb.className = "thumb";
 				thumb.style.backgroundImage = `url("/projects/${encodeURIComponent(p.name)}/data/map_0.png")`;
+				if (p.type === "mesh") thumb.style.backgroundSize = "cover";
 				a.append(thumb);
 				const body = document.createElement("div");
 				body.className = "body";
@@ -184,7 +185,7 @@
 				info.href = a.href;
 				const t = document.createElement("div"); t.className = "t"; t.textContent = p.title || p.name;
 				const m = document.createElement("div"); m.className = "m";
-				m.textContent = [p.scanned, p.panoramas ? `${p.panoramas} פנורמות` : ""].filter(Boolean).join(" · ");
+				m.textContent = [p.type === "mesh" ? "מודל תלת-ממדי" : "", p.scanned, p.panoramas ? `${p.panoramas} פנורמות` : ""].filter(Boolean).join(" · ");
 				info.append(t, m);
 				body.append(info);
 				if (me.role === "admin") {

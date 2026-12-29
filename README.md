@@ -6,6 +6,7 @@
 | פעולה | איך |
 |---|---|
 | פרויקט חדש מייצוא | `new_project.bat "C:\path\export.zip" project-name` |
+| פרויקט חדש ממודל תלת-ממדי (SLPK) | `python tools/build_mesh_project.py model.slpk project-name --title "שם" --mask mask.json` |
 | הפעלת הצופה המקומי | `start.bat` (בפעם הראשונה נפתח דף יצירת חשבון מנהל) |
 | העלאת פרויקט לשרת | `upload_project.bat project-name` (בפעם הראשונה מוסיפים את כתובת ה-SSH של Render) |
 

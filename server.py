@@ -18,12 +18,14 @@ Roles
             expiring); sees only that project, read-only. Revoking a link locks the
             client out on their next request.
 """
+import gzip
 import json
 import os
 import secrets
 import threading
 import time
 import uuid
+import zipfile
 from datetime import timedelta
 from functools import wraps
 
@@ -324,7 +326,8 @@ def index():
 @app.route("/p/<name>", strict_slashes=False)
 @view_required
 def viewer_page(name):
-    return send_from_directory(VIEWER, "index.html")
+    info = read_json(os.path.join(project_dir(name), "project.json"), {})
+    return send_from_directory(VIEWER, "mesh.html" if info.get("type") == "mesh" else "index.html")
 
 
 @app.route("/viewer/<path:path>")
@@ -344,6 +347,69 @@ def project_files(name, path):
         abort(404)  # pois.json and other files go through the API only
     resp = send_from_directory(project_dir(name), path, conditional=True)
     resp.headers["Accept-Ranges"] = "bytes"
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
+
+
+# ------------------------------------------------------------------ 3D mesh projects
+# project.json has "type": "mesh"; the model is the original model.slpk, served straight from
+# the file (an SLPK is an uncompressed zip) as an I3S SceneServer for the ArcGIS JS API.
+MESH_TYPES = {".json": "application/json", ".bin": "application/octet-stream", ".jpg": "image/jpeg",
+              ".png": "image/png", ".ktx2": "image/ktx2", ".dds": "image/vnd-ms.dds"}
+_slpk = {}
+
+
+def open_slpk(name):
+    path = os.path.join(project_dir(name), "model.slpk")
+    if not os.path.isfile(path):
+        abort(404)
+    st = os.stat(path)
+    stamp = (st.st_mtime_ns, st.st_size)
+    with _lock:
+        if name not in _slpk or _slpk[name][0] != stamp:  # first use, or a new upload
+            z = zipfile.ZipFile(path)
+            _slpk[name] = (stamp, z, {i.filename.replace("\\", "/"): i for i in z.infolist()})
+        return _slpk[name][1:]
+
+
+def mesh_layer(name):
+    z, files = open_slpk(name)
+    layer = json.loads(gzip.decompress(z.read(files["3dSceneLayer.json.gz"])))
+    if not layer.get("fullExtent") and layer.get("store", {}).get("extent"):
+        ext = dict(zip(("xmin", "ymin", "xmax", "ymax"), layer["store"]["extent"]))
+        layer["fullExtent"] = {**ext, "spatialReference": layer.get("spatialReference")}
+    return layer
+
+
+@app.route("/projects/<name>/Mesh/SceneServer", defaults={"rest": ""})
+@app.route("/projects/<name>/Mesh/SceneServer/<path:rest>")
+@view_required
+def mesh_service(name, rest):
+    rest = rest.strip("/")
+    if rest in ("", "layers/0"):
+        layer = mesh_layer(name)
+        return jsonify(layer if rest else {
+            "serviceName": "Mesh", "name": "Mesh", "currentVersion": 11.3, "serviceVersion": "1.9",
+            "supportedBindings": ["REST"], "layers": [layer]})
+    if not rest.startswith("layers/0/"):
+        abort(404)
+    z, files = open_slpk(name)
+    rel = rest[len("layers/0/"):]
+    names = [rel + e for e in (".json.gz", ".bin.gz", ".jpg", ".ktx2", ".png", ".bin.dds", "")]
+    if rel.startswith("nodes/") and rel.count("/") == 1:
+        names.insert(0, rel + "/3dNodeIndexDocument.json.gz")
+    info = next((files[n] for n in names if n in files and not files[n].is_dir()), None)
+    if info is None:
+        abort(404)
+    data = z.read(info)
+    gz = info.filename.endswith(".gz")
+    ext = os.path.splitext(info.filename[:-3] if gz else info.filename)[1].lower()
+    if gz and "gzip" not in request.headers.get("Accept-Encoding", ""):
+        data, gz = gzip.decompress(data), False
+    resp = app.response_class(data, mimetype=MESH_TYPES.get(ext, "application/octet-stream"))
+    if gz:
+        resp.headers["Content-Encoding"] = "gzip"
+    resp.headers["Vary"] = "Accept-Encoding"
     resp.headers["Cache-Control"] = "private, max-age=3600"
     return resp
 
