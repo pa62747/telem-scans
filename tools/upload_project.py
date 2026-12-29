@@ -64,6 +64,11 @@ def main():
     json.dump({**cfg, "ssh_target": target}, open(DEPLOY, "w"), indent=1)
 
     have = {} if "--all" in sys.argv else remote_sizes(target, name)
+    # a textured model replaces the vertex-coloured one it was made from (kept locally for re-runs)
+    skip = set(SKIP)
+    mesh_json = os.path.join(src, "data", "mesh.json")
+    if os.path.isfile(mesh_json):
+        skip |= set((json.load(open(mesh_json)).get("source") or {}).values())
     stage_root = tempfile.mkdtemp(prefix="upload_", dir=os.path.join(ROOT, "projects"))
     try:
         stage = os.path.join(stage_root, name)
@@ -72,7 +77,7 @@ def main():
         for dirpath, _dirs, files in os.walk(src):
             rel = os.path.relpath(dirpath, src)
             for f in files:
-                if f in SKIP or (f in EDITED_ON_SERVER and not with_pois) or f.endswith(".tmp"):
+                if f in skip or (f in EDITED_ON_SERVER and not with_pois) or f.endswith(".tmp"):
                     continue
                 size = os.path.getsize(os.path.join(dirpath, f))
                 if have.get(os.path.normpath(os.path.join(rel, f)).replace("\\", "/")) == size:

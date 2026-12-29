@@ -70,33 +70,40 @@ const scene = viewer.scene.scene;
 // Built by tools/make_mesh.py: mesh_body.glb + mesh_top.glb (ceiling), loaded on first use.
 let showMesh = false;
 const meshParts = { body: null, top: null };
-let meshLoading = null;
-function loadMesh() {
-	if (!meshLoading) {
-		const loader = new GLTFLoader();
-		const one = (part) => new Promise((resolve) => {
+const meshLoads = {};
+// one part of the model; the ceiling part is fetched only when the ceiling is shown
+function loadMeshPart(part) {
+	if (!meshLoads[part]) {
+		meshLoads[part] = new Promise((resolve) => {
 			const info = meshInfo && meshInfo.parts[part];
 			if (!info || !info.triangles) return resolve(null);
-			loader.load(`${BASE}/data/${info.file}`, (g) => {
+			new GLTFLoader().load(`${BASE}/data/${info.file}`, (g) => {
+				g.scene.traverse((o) => { // textured model (texture_mesh.py): show the photos as stored, like the panoramas
+					const map = o.isMesh && o.material && o.material.map;
+					if (!map) return;
+					map.encoding = THREE.LinearEncoding;
+					map.anisotropy = viewer.renderer.capabilities.getMaxAnisotropy();
+					map.needsUpdate = true;
+					o.material.needsUpdate = true;
+				});
 				g.scene.visible = false;
 				scene.add(g.scene);
+				meshParts[part] = g.scene;
 				resolve(g.scene);
-			}, undefined, () => resolve(null));
-		});
-		meshLoading = Promise.all([one("body"), one("top")]).then(([b, t]) => {
-			meshParts.body = b; meshParts.top = t;
-			if (!b) meshLoading = null; // allow another try
-			return !!b;
+				applyMesh();
+			}, undefined, () => { delete meshLoads[part]; resolve(null); }); // allow another try
 		});
 	}
-	return meshLoading;
+	return meshLoads[part];
 }
+const loadMesh = () => loadMeshPart("body").then((b) => !!b);
 // the model replaces the cloud in cloud mode; sections and measurements work on the cloud
 function applyMesh() {
 	const on = showMesh && mode === "cloud" && !sec.on && !!meshParts.body;
 	cloud.visible = !on;
 	if (on && ceiling) ceiling.visible = false;
 	if (meshParts.body) meshParts.body.visible = on;
+	if (on && !ceilingHidden && !meshParts.top) loadMeshPart("top");
 	if (meshParts.top) meshParts.top.visible = on && !ceilingHidden;
 }
 

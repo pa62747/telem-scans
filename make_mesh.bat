@@ -11,5 +11,9 @@ if not exist "%ENV%\Scripts\python.exe" (
   echo The mesh environment is missing. Run setup_mesh.bat once first.
   exit /b 1
 )
-"%ENV%\Scripts\python.exe" "%~dp0tools\make_mesh.py" "%~dp0projects\%~1" %2 %3 %4 %5 %6
+"%ENV%\Scripts\python.exe" "%~dp0tools\make_mesh.py" "%~dp0projects\%~1"
+if errorlevel 1 goto :end
+rem colour from the panoramas; fewer triangles, the photo carries the detail
+"%ENV%\Scripts\python.exe" "%~dp0tools\texture_mesh.py" "%~dp0projects\%~1" --triangles 700000
+:end
 pause
