@@ -11,25 +11,35 @@ const getJSON = async (url) => {
 	return r.json();
 };
 
+// opening picture while the scan loads (made by make_views.py; older projects have none)
+{
+	const img = $("coverImg");
+	img.onload = () => { img.hidden = false; };
+	img.src = `${BASE}/data/cover.webp`;
+}
+
 // ---------------------------------------------------------------- viewer
 const viewer = new Potree.Viewer($("potree_render_area"));
 window.viewer = viewer;
 viewer.setEDLEnabled(false);
 viewer.setFOV(70);
 viewer.setPointBudget(3_000_000);
-viewer.setBackground("gradient");
+viewer.setBackground("none"); // transparent: the page's light backdrop shows through
 viewer.loadGUI(() => viewer.setLanguage("en"));
 
-const [me, meta, panos, map, pois] = await Promise.all([
+const [me, meta, panos, map, pois, savedViews, autoViews] = await Promise.all([
 	getJSON("/api/me"),
 	getJSON(`${BASE}/project.json`),
 	getJSON(`${BASE}/data/panos.json`),
 	getJSON(`${BASE}/data/map.json`),
 	getJSON(api("/pois")),
+	getJSON(api("/views")).catch(() => []),
+	getJSON(`${BASE}/data/views_auto.json`).catch(() => []),
 ]);
 $("projTitle").textContent = meta.title || PROJECT;
 const IS_ADMIN = me.role === "admin";
 $("btnAddPoi").hidden = !IS_ADMIN; // clients are read-only (the server enforces it too)
+$("mSaveView").hidden = !IS_ADMIN;
 document.title = `${meta.title || PROJECT} · תלם מדידות הנדסיות`;
 const panoById = new Map(panos.map((p) => [p.id, p]));
 
@@ -246,6 +256,7 @@ async function enterPano(p, { look = null, animate = true } = {}) {
 	const view = viewer.scene.view;
 	const wasPano = mode === "pano";
 	mode = "pano";
+	navMode = "walk";
 	current = p;
 	setModeButtons();
 	viewer.setControls(panoControls);
@@ -301,6 +312,9 @@ async function enterPano(p, { look = null, animate = true } = {}) {
 	sphereMat.needsUpdate = true;
 	sphere.visible = true;
 	requestAnimationFrame(() => $("fade").classList.remove("on"));
+	if (!arrivingTitle) { currentViewId = null; markCurrentCard(); }
+	showWhere(arrivingTitle || `נקודת צילום ${panos.indexOf(p) + 1} מתוך ${panos.length}`);
+	arrivingTitle = null;
 	drawMapState();
 	saveHashSoon();
 
@@ -312,28 +326,85 @@ async function enterPano(p, { look = null, animate = true } = {}) {
 	applyBestTexture();
 }
 
-function enterCloud(animate = true) {
+// leave the panorama for the point cloud; place = step back and up from where we stood
+function enterCloud(animate = true, place = true) {
 	if (mode === "cloud") return;
 	loadToken++;
 	mode = "cloud";
+	if (navMode === "walk") navMode = "rotate";
 	sphere.visible = false;
 	discs.visible = false;
-	markers.visible = true;
+	markers.visible = !sec.on;
+	applyNavControls();
 	setModeButtons();
-	const view = viewer.scene.view;
-	const dir = view.direction.clone();
-	const here = view.position.clone();
-	const pos = here.clone().sub(dir.clone().setZ(0).normalize().multiplyScalar(6)).add(new THREE.Vector3(0, 0, 5));
-	viewer.setControls(viewer.orbitControls);
-	view.setView(pos.toArray(), here.toArray(), animate ? 700 : 0);
+	if (place) {
+		const view = viewer.scene.view;
+		const dir = view.direction.clone();
+		const here = view.position.clone();
+		const pos = here.clone().sub(dir.clone().setZ(0).normalize().multiplyScalar(6)).add(new THREE.Vector3(0, 0, 5));
+		view.setView(pos.toArray(), here.toArray(), animate ? 700 : 0);
+	}
 	drawMapState();
 	saveHashSoon();
 }
 
+// ---------------------------------------------------------------- movement modes (bottom bar)
+// walk = panoramas at eye level; rotate / pan / fly = the point cloud
+let navMode = "walk";
+class PanControls extends Potree.EventDispatcher {
+	constructor(viewer) {
+		super();
+		this.viewer = viewer;
+		this.sceneControls = new THREE.Scene();
+		this.enabled = false;
+		this.addEventListener("drag", (e) => {
+			if (e.drag.object !== null) return; // dragging a measurement marker
+			const view = viewer.scene.view;
+			const k = (2 * view.radius * Math.tan(THREE.MathUtils.degToRad(viewer.getFOV()) / 2)) / dom.clientHeight;
+			view.pan(-e.drag.lastDrag.x * k, e.drag.lastDrag.y * k);
+		});
+		this.addEventListener("mousewheel", (e) => zoomStep(e.delta > 0 ? 1 : -1, 0.88, 0));
+	}
+	setScene() {}
+	stop() {}
+	update() {}
+}
+const panControls = new PanControls(viewer);
+
+function applyNavControls() {
+	if (mode !== "cloud" || (sec.on && sec.ortho)) return;
+	if (navMode === "pan") viewer.setControls(panControls);
+	else if (navMode === "fly") {
+		viewer.setControls(viewer.fpControls);
+		viewer.fpControls.lockElevation = false;
+		viewer.setMoveSpeed(2.5); // metres per second, inside a building
+	} else viewer.setControls(viewer.orbitControls);
+}
+function setNav(m) {
+	endTour();
+	if (m === "walk") {
+		if (mode === "pano") return;
+		const piv = viewer.scene.view.getPivot();
+		enterPano(nearestPano(piv.x, piv.y, piv.z));
+		return;
+	}
+	if (sec.on && sec.ortho) { // leave the 2D section view, keep the slice
+		sec.ortho = false;
+		viewer.setCameraMode(Potree.CameraMode.PERSPECTIVE);
+		syncSectionUI();
+	}
+	navMode = m;
+	if (mode === "pano") enterCloud();
+	else applyNavControls();
+	setModeButtons();
+}
+document.querySelectorAll("[data-nav]").forEach((b) => b.addEventListener("click", () => setNav(b.dataset.nav)));
+
 function setModeButtons() {
-	$("btnPano").classList.toggle("active", mode === "pano");
-	$("btnCloud").classList.toggle("active", mode === "cloud");
-	$("btnCeiling").hidden = mode !== "cloud" || sec.on;
+	const active = sec.on && sec.ortho ? null : navMode;
+	document.querySelectorAll("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === active));
+	$("btnCeiling").disabled = mode !== "cloud" || sec.on;
+	$("mTurn").querySelector("span").textContent = mode === "pano" ? "הסתובבות לאחור" : "מבט מהצד השני";
 	applyCeiling();
 }
 
@@ -342,7 +413,20 @@ function setModeButtons() {
 let ceilingHidden = true;
 function applyCeiling() {
 	if (ceiling) ceiling.visible = sec.on || !(mode === "cloud" && ceilingHidden);
-	$("btnCeiling").classList.toggle("active", !ceilingHidden);
+	$("btnCeiling").classList.toggle("on", !ceilingHidden);
+}
+
+// zoom buttons and wheel: dir +1 = closer. In a panorama the field of view narrows.
+function zoomStep(dir, factor = 0.75, duration = 250) {
+	const f = dir > 0 ? factor : 1 / factor;
+	if (mode === "pano") { viewer.setFOV(THREE.MathUtils.clamp(viewer.getFOV() * f, 20, 100)); return; }
+	const view = viewer.scene.view;
+	if (viewer.scene.cameraMode === Potree.CameraMode.ORTHOGRAPHIC) { view.radius = THREE.MathUtils.clamp(view.radius * f, 0.3, 500); return; }
+	if (viewer.getControls() === viewer.fpControls) { view.position.addScaledVector(view.direction, dir * 1.5); return; }
+	const pivot = view.getPivot();
+	const r = THREE.MathUtils.clamp(view.radius * f, 0.5, 2000);
+	const pos = pivot.clone().addScaledVector(view.direction, -r);
+	view.setView(pos.toArray(), pivot.toArray(), duration);
 }
 
 function nearestPano(x, y, z = null) {
@@ -377,7 +461,11 @@ function pickCloud(e) {
 	return I ? I.location : null;
 }
 
-dom.addEventListener("pointerdown", (e) => { downAt = { x: e.clientX, y: e.clientY }; });
+dom.addEventListener("pointerdown", (e) => {
+	downAt = { x: e.clientX, y: e.clientY };
+	if (tour.on) endTour(); // touching the model takes over from the tour, right here
+	closePopups();
+});
 dom.addEventListener("pointerup", (e) => {
 	if (!downAt || e.button !== 0) return;
 	const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
@@ -431,14 +519,18 @@ function endTool() {
 	hint("");
 	document.querySelectorAll("[data-measure]").forEach((b) => b.classList.remove("active"));
 	$("btnAddPoi").classList.remove("active");
+	$("btnMeasure").classList.remove("active");
 }
 document.querySelectorAll("[data-measure]").forEach((btn) => {
 	btn.addEventListener("click", () => {
 		viewer.dispatchEvent({ type: "cancel_insertions" });
 		endTool();
+		endTour();
 		const kind = btn.dataset.measure;
 		tool = "measure";
 		btn.classList.add("active");
+		$("btnMeasure").classList.add("active");
+		$("measureMenu").hidden = true;
 		hint(HINTS[kind]);
 		activeMeasure = viewer.measuringTool.startInsertion({ ...MEASURES[kind] });
 		activeMeasure.userData = { max: MEASURES[kind].maxMarkers || Infinity };
@@ -456,9 +548,30 @@ $("btnClear").addEventListener("click", () => {
 	viewer.dispatchEvent({ type: "cancel_insertions" });
 	endTool();
 	viewer.scene.removeAllMeasurements();
+	$("measureMenu").hidden = true;
 });
 window.addEventListener("keydown", (e) => {
-	if (e.key === "Escape") { viewer.dispatchEvent({ type: "cancel_insertions" }); endTool(); }
+	if (e.key === "Escape") { viewer.dispatchEvent({ type: "cancel_insertions" }); endTool(); endTour(); closePopups(); }
+});
+
+// the measurement menu opens beside its button on the rail
+$("btnMeasure").addEventListener("click", (e) => {
+	e.stopPropagation();
+	const menu = $("measureMenu"), open = menu.hidden;
+	closePopups();
+	if (tool === "measure") { viewer.dispatchEvent({ type: "cancel_insertions" }); endTool(); }
+	if (!open) return;
+	const r = $("btnMeasure").getBoundingClientRect();
+	menu.hidden = false;
+	menu.style.top = `${Math.max(70, r.top + r.height / 2 - menu.offsetHeight / 2)}px`;
+});
+function closePopups() {
+	$("measureMenu").hidden = true;
+	$("menu").hidden = true;
+	$("btnMore").setAttribute("aria-expanded", "false");
+}
+document.addEventListener("click", (e) => {
+	if (!e.target.closest("#menu, #btnMore, #measureMenu, #btnMeasure")) closePopups();
 });
 
 // ---------------------------------------------------------------- distance breakdown
@@ -755,11 +868,14 @@ function sectionView() {
 	view.radius = Math.max(halfW, halfH * aspect) * 1.08 + 0.3;
 	view.position.copy(target).addScaledVector(view.direction, -view.radius);
 	syncSectionUI();
+	setModeButtons();
 }
 function section3D() {
 	sec.ortho = false;
 	viewer.setCameraMode(Potree.CameraMode.PERSPECTIVE);
+	navMode = "rotate";
 	viewer.setControls(viewer.orbitControls);
+	setModeButtons();
 	const { target, halfW, halfH } = sectionFrame();
 	const R = Math.max(halfW, halfH) * 1.05 + 2;
 	let pos;
@@ -774,7 +890,12 @@ function section3D() {
 }
 
 async function openSection(kind) {
+	endTour();
+	$("poiPanel").hidden = true; // opens in the same place
+	$("btnPoiList").classList.remove("active");
+	toggleStrip(false); // it would cover the drawing
 	if (mode === "pano") enterCloud(false);
+	showWhere(kind === "v" ? "חתך אנכי" : "חתך אופקי");
 	await loadBounds();
 	const b = sec.bounds;
 	if (!sec.vol) {
@@ -810,7 +931,7 @@ function closeSection() {
 	viewer.scene.removeVolume(sec.vol);
 	viewer.setClipTask(Potree.ClipTask.HIGHLIGHT); // Potree's default; no effect without clip boxes
 	viewer.setCameraMode(Potree.CameraMode.PERSPECTIVE);
-	if (viewer.getControls() === orthoControls) viewer.setControls(viewer.orbitControls);
+	if (viewer.getControls() === orthoControls) applyNavControls();
 	markers.visible = mode === "cloud";
 	$("sectionPanel").hidden = true;
 	$("btnSection").classList.remove("active");
@@ -1030,17 +1151,323 @@ $("btnMapSize").addEventListener("click", () => { $("mapPanel").classList.toggle
 window.addEventListener("resize", drawMapState);
 $("mapImg").addEventListener("load", drawMapState);
 
-// ---------------------------------------------------------------- toolbar, share link, start
-$("btnPano").addEventListener("click", () => {
-	if (mode === "pano") return;
-	const v = viewer.scene.view;
-	const pivot = v.getPivot();
-	enterPano(nearestPano(pivot.x, pivot.y, pivot.z));
-});
-$("btnCloud").addEventListener("click", enterCloud);
-$("btnCeiling").addEventListener("click", () => { ceilingHidden = !ceilingHidden; applyCeiling(); });
-$("btnTools").addEventListener("click", () => viewer.toggleSidebar());
+// ---------------------------------------------------------------- views (strip of pictures) and tour
+// Saved views come from the admin (views.json on the server); without any, the default
+// views from make_views.py are used. "The whole building" is always first.
+const homeView = autoViews.find((v) => v.kind === "home") || { id: "home", title: "כל המבנה", kind: "home" };
+const listViews = () => [homeView, ...(savedViews.length ? savedViews : autoViews.filter((v) => v.kind !== "home"))];
+const thumbUrl = (v) => (!v.thumb ? "" : v.thumb.startsWith("data:") ? v.thumb : `${BASE}/data/${v.thumb}`);
+let currentViewId = null, arrivingTitle = null;
 
+function showWhere(text) { $("where").textContent = text || ""; }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+
+// camera move in the cloud; resolves on arrival (Potree skips the callback when duration is 0)
+function flyTo(cam, target, duration) {
+	return new Promise((res) => {
+		if (!duration) { viewer.scene.view.setView(cam, target, 0); res(); }
+		else viewer.scene.view.setView(cam, target, duration, res);
+	});
+}
+// turn the look direction inside a panorama, the short way round
+async function turnTo(yaw, pitch, ms = 800) {
+	const view = viewer.scene.view, y0 = view.yaw, p0 = view.pitch;
+	const dy = Math.atan2(Math.sin(yaw - y0), Math.cos(yaw - y0));
+	const t0 = performance.now();
+	for (let t = 0; t < 1; ) {
+		t = Math.min(1, (performance.now() - t0) / ms);
+		const s = t * t * (3 - 2 * t);
+		view.yaw = y0 + dy * s; view.pitch = p0 + (pitch - p0) * s;
+		await nextFrame();
+	}
+}
+
+// overview like the cover picture: across the long side, from above, ceilings hidden
+function homeFrame() {
+	const b = sec.bounds, c = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
+	const yaw = homeView.yaw ?? (size.x >= size.y ? Math.PI / 6 : Math.PI * 2 / 3);
+	const pitch = homeView.pitch ?? -0.7;
+	const dir = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch));
+	const right = new THREE.Vector3(Math.cos(yaw), Math.sin(yaw), 0);
+	const target = new THREE.Vector3(c.x, c.y, map.levels[0].z + 1);
+	// footprint corners seen from this direction: fit their spread on the screen
+	let w = 0, hgt = 0;
+	const up = new THREE.Vector3().crossVectors(right, dir);
+	for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [map.levels[0].z, map.levels[0].z + 2.5]) {
+		const d = new THREE.Vector3(x, y, z).sub(target);
+		w = Math.max(w, Math.abs(d.dot(right))); hgt = Math.max(hgt, Math.abs(d.dot(up)));
+	}
+	const vHalf = THREE.MathUtils.degToRad(70) / 2, aspect = dom.clientWidth / dom.clientHeight;
+	const hHalf = Math.atan(Math.tan(vHalf) * aspect);
+	const dist = Math.max(w / Math.tan(hHalf), hgt / Math.tan(vHalf)) * 1.12 + 2;
+	return { cam: target.clone().addScaledVector(dir, -dist).toArray(), target: target.toArray() };
+}
+
+async function goToView(v, duration = 1500) {
+	currentViewId = v.id;
+	markCurrentCard();
+	if (v.kind === "pano") {
+		const p = panoById.get(v.pano);
+		if (!p) return;
+		if (v.fov) viewer.setFOV(v.fov);
+		if (mode === "pano" && current === p) { showWhere(v.title); await turnTo(v.yaw, v.pitch); return; }
+		arrivingTitle = v.title;
+		await enterPano(p, { look: { yaw: v.yaw, pitch: v.pitch } });
+		return;
+	}
+	if (sec.on) closeSection();
+	const f = v.kind === "home" ? homeFrame() : { cam: v.cam, target: v.target };
+	if (mode === "pano") enterCloud(false, false);
+	viewer.setFOV(70);
+	navMode = "rotate";
+	applyNavControls();
+	setModeButtons();
+	showWhere(v.title);
+	await flyTo(f.cam, f.target, duration);
+}
+
+function markCurrentCard() {
+	document.querySelectorAll(".viewCard").forEach((c) => c.classList.toggle("current", c.dataset.id === currentViewId));
+}
+function renderViews() {
+	const box = $("viewCards");
+	box.innerHTML = "";
+	if (IS_ADMIN) {
+		const add = document.createElement("button");
+		add.className = "viewCard add";
+		add.innerHTML = '<span class="pic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="name">שמירת המבט הנוכחי</span>';
+		add.addEventListener("click", saveViewFlow);
+		box.append(add);
+	}
+	for (const v of listViews()) {
+		const card = document.createElement("button");
+		card.className = "viewCard";
+		card.dataset.id = v.id;
+		const pic = document.createElement("span");
+		pic.className = "pic";
+		if (v.thumb) pic.style.backgroundImage = `url("${thumbUrl(v)}")`;
+		const name = document.createElement("span");
+		name.className = "name";
+		name.textContent = v.title;
+		card.append(pic, name);
+		card.addEventListener("click", () => { endTour(); goToView(v); });
+		if (IS_ADMIN && savedViews.includes(v)) {
+			const del = document.createElement("span");
+			del.className = "del"; del.textContent = "✕"; del.title = "מחיקת התצוגה";
+			del.addEventListener("click", async (ev) => {
+				ev.stopPropagation();
+				if (!confirm(`למחוק את התצוגה "${v.title}"?`)) return;
+				const r = await fetch(api(`/views/${encodeURIComponent(v.id)}`), { method: "DELETE" });
+				if (!r.ok) { alert("המחיקה נכשלה"); return; }
+				savedViews.splice(savedViews.indexOf(v), 1);
+				renderViews();
+			});
+			card.append(del);
+		}
+		box.append(card);
+	}
+	markCurrentCard();
+}
+function toggleStrip(open = $("strip").hidden) {
+	if (open && innerWidth < 1200 && !$("mapPanel").hidden) showMap(false); // no room for both
+	$("strip").hidden = !open;
+	$("btnViews").setAttribute("aria-expanded", String(open));
+}
+$("btnViews").addEventListener("click", () => toggleStrip());
+
+// admin: keep the current view, with a picture of the screen
+function currentViewState() {
+	const v = viewer.scene.view;
+	if (mode === "pano" && current) return { kind: "pano", pano: current.id, yaw: v.yaw, pitch: v.pitch, fov: viewer.getFOV() };
+	return { kind: "cloud", cam: v.position.toArray(), target: v.getPivot().toArray() };
+}
+function captureThumb() {
+	viewer.render(); // draw now and read the canvas before the browser clears it
+	const src = viewer.renderer.domElement, W = 384, H = 216;
+	const c = document.createElement("canvas");
+	c.width = W; c.height = H;
+	const g = c.getContext("2d");
+	g.fillStyle = "#eef2f6"; // the page backdrop behind the transparent canvas
+	g.fillRect(0, 0, W, H);
+	const sw = src.width, sh = src.height;
+	const [cw, ch] = sw / sh > W / H ? [sh * W / H, sh] : [sw, sw * H / W];
+	g.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, W, H);
+	return c.toDataURL("image/jpeg", 0.82);
+}
+function saveViewFlow() {
+	closePopups();
+	const state = currentViewState(), thumb = captureThumb();
+	const dlg = $("viewDialog");
+	$("viewThumb").src = thumb;
+	$("viewTitle").value = "";
+	dlg.showModal();
+	dlg.onclose = async () => {
+		if (dlg.returnValue !== "ok") return;
+		const r = await fetch(api("/views"), {
+			method: "POST", headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ ...state, title: $("viewTitle").value, thumb }),
+		});
+		if (!r.ok) { alert("השמירה נכשלה"); return; }
+		const v = await r.json();
+		savedViews.push(v);
+		currentViewId = v.id;
+		renderViews();
+		toggleStrip(true);
+		hint("התצוגה נשמרה. הסיור עובר עכשיו על התצוגות השמורות");
+		setTimeout(() => hint(""), 3000);
+	};
+}
+$("mSaveView").addEventListener("click", saveViewFlow);
+
+// tour: every view in turn, a slow drift at each, until the end or a touch on the model
+const tour = { on: false, paused: false, skip: false, i: 0, run: 0 };
+const DWELL = 5500;
+function drift(dt) {
+	const view = viewer.scene.view;
+	if (mode === "pano") { view.yaw -= dt * 0.00007; return; }
+	const piv = view.getPivot();
+	view.yaw -= dt * 0.00005;
+	view.position.copy(piv).addScaledVector(view.direction, -view.radius);
+}
+function setTourUI(n, frac) {
+	$("tourStep").textContent = `${Math.min(tour.i + 1, n)} מתוך ${n}`;
+	$("tourProgress").firstElementChild.style.width = `${((tour.i + frac) / n) * 100}%`;
+}
+async function startTour() {
+	const list = listViews();
+	if (!list.length) return;
+	viewer.dispatchEvent({ type: "cancel_insertions" });
+	endTool();
+	closePopups();
+	if (sec.on) closeSection();
+	toggleStrip(false);
+	const run = ++tour.run;
+	Object.assign(tour, { on: true, paused: false, skip: false, i: 0 });
+	$("bar").hidden = true;
+	$("tourBar").hidden = false;
+	$("tourPause").textContent = "השהיה";
+	while (tour.on && tour.run === run && tour.i < list.length) {
+		setTourUI(list.length, 0);
+		await goToView(list[tour.i], 2200);
+		let t = 0, last = performance.now();
+		while (tour.on && tour.run === run && !tour.skip && t < DWELL) {
+			await nextFrame();
+			const now = performance.now(), dt = Math.min(100, now - last);
+			last = now;
+			if (tour.paused) continue;
+			t += dt;
+			drift(dt);
+			setTourUI(list.length, t / DWELL);
+		}
+		tour.skip = false;
+		tour.i++;
+	}
+	if (tour.on && tour.run === run) {
+		endTour();
+		hint("הסיור הסתיים");
+		setTimeout(() => { if ($("hint").textContent === "הסיור הסתיים") hint(""); }, 2500);
+	}
+}
+function endTour() {
+	if (!tour.on) return;
+	tour.on = false;
+	tour.run++;
+	if (window.TWEEN) TWEEN.removeAll(); // stop a camera flight that is under way
+	$("bar").hidden = false;
+	$("tourBar").hidden = true;
+}
+$("btnTour").addEventListener("click", startTour);
+$("tourPause").addEventListener("click", () => {
+	tour.paused = !tour.paused;
+	$("tourPause").textContent = tour.paused ? "המשך" : "השהיה";
+});
+$("tourNext").addEventListener("click", () => { tour.skip = true; tour.paused = false; $("tourPause").textContent = "השהיה"; });
+$("tourExit").addEventListener("click", endTour);
+
+// ---------------------------------------------------------------- header menu, zoom, full screen
+$("btnMore").addEventListener("click", (e) => {
+	e.stopPropagation();
+	const open = $("menu").hidden;
+	closePopups();
+	$("menu").hidden = !open;
+	$("btnMore").setAttribute("aria-expanded", String(open));
+});
+$("mHome").addEventListener("click", () => { closePopups(); endTour(); goToView(homeView); });
+$("mTurn").addEventListener("click", () => {
+	closePopups();
+	const view = viewer.scene.view;
+	if (mode === "pano") { turnTo(view.yaw + Math.PI, view.pitch, 700); return; }
+	const piv = view.getPivot(), cam = view.position.clone();
+	const other = new THREE.Vector3(2 * piv.x - cam.x, 2 * piv.y - cam.y, cam.z); // same height, opposite side
+	flyTo(other.toArray(), piv.toArray(), 900);
+});
+$("btnCeiling").addEventListener("click", () => { ceilingHidden = !ceilingHidden; applyCeiling(); });
+$("btnTools").addEventListener("click", () => { closePopups(); document.body.classList.toggle("potreeTools"); viewer.toggleSidebar(); });
+$("mHelp").addEventListener("click", () => { closePopups(); $("helpDialog").showModal(); });
+
+$("zoomIn").addEventListener("click", () => zoomStep(1));
+$("zoomOut").addEventListener("click", () => zoomStep(-1));
+$("zoomReset").addEventListener("click", () => {
+	if (mode === "pano") { viewer.setFOV(70); turnTo(viewer.scene.view.yaw, 0, 400); }
+	else goToView(homeView);
+});
+
+$("btnFull").addEventListener("click", () => {
+	if (document.fullscreenElement) document.exitFullscreen();
+	else document.documentElement.requestFullscreen?.().catch(() => {});
+});
+document.addEventListener("fullscreenchange", () => $("btnFull").classList.toggle("active", !!document.fullscreenElement));
+
+// ---------------------------------------------------------------- floors, map, points of interest
+function setLevel(n) {
+	if (n === level) return;
+	const dz = map.levels[n].z - map.levels[level].z;
+	level = n;
+	$("levelSel").value = n;
+	document.querySelectorAll("#levels button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.level === n)));
+	drawMap();
+	applyCeiling();
+	if (mode === "pano") {
+		const here = viewer.scene.view.position;
+		const same = panos.filter((p) => p.level === n);
+		if (same.length) enterPano(same.reduce((a, p) => (Math.hypot(p.position[0] - here.x, p.position[1] - here.y) < Math.hypot(a.position[0] - here.x, a.position[1] - here.y) ? p : a)));
+	} else {
+		const v = viewer.scene.view, piv = v.getPivot();
+		flyTo(v.position.clone().setZ(v.position.z + dz).toArray(), piv.setZ(piv.z + dz).toArray(), 700);
+	}
+}
+if (map.levels.length > 1) {
+	for (const l of map.levels) {
+		const b = document.createElement("button");
+		b.dataset.level = l.level;
+		b.textContent = `קומה ${l.level + 1}`;
+		b.setAttribute("aria-pressed", String(l.level === level));
+		b.addEventListener("click", () => setLevel(l.level));
+		$("levels").append(b);
+	}
+	$("levels").hidden = false;
+}
+$("levelSel").addEventListener("change", (e) => setLevel(+e.target.value));
+
+function showMap(open) {
+	$("mapPanel").hidden = !open;
+	$("btnMap").classList.toggle("active", open);
+	document.body.classList.toggle("mapOpen", open);
+	if (open && innerWidth < 1200 && !$("strip").hidden) toggleStrip(false);
+	if (open) requestAnimationFrame(drawMapState);
+}
+$("btnMap").addEventListener("click", () => showMap($("mapPanel").hidden));
+$("btnMapClose").addEventListener("click", () => showMap(false));
+showMap(innerWidth > 900 && innerHeight > 640);
+
+$("btnPoiList").addEventListener("click", () => {
+	if (!$("poiPanel").hidden && sec.on) closeSection(); // both open in the same place
+	$("btnPoiList").classList.toggle("active", !$("poiPanel").hidden);
+});
+$("btnPoiClose").addEventListener("click", () => $("btnPoiList").classList.remove("active"));
+
+// ---------------------------------------------------------------- share link, start
 function stateHash() {
 	const v = viewer.scene.view;
 	const f = (n) => n.toFixed(3);
@@ -1048,26 +1475,26 @@ function stateHash() {
 	const t = v.getPivot();
 	return `#cam=${[v.position.x, v.position.y, v.position.z].map(f)}&target=${[t.x, t.y, t.z].map(f)}`;
 }
+// read the link before anything can rewrite it; keep it in step only once the first view is set
+const h = new URLSearchParams(location.hash.slice(1));
+let started = false;
 let hashTimer = null;
 function saveHashSoon() {
+	if (!started) return;
 	clearTimeout(hashTimer);
 	hashTimer = setTimeout(() => history.replaceState(null, "", stateHash()), 400);
 }
-setInterval(() => {
-	const s = stateHash();
-	if (s !== location.hash) history.replaceState(null, "", s);
-}, 1000);
 $("btnShare").addEventListener("click", async () => {
 	history.replaceState(null, "", stateHash());
-	try { await navigator.clipboard.writeText(location.href); hint("הקישור הועתק"); }
+	try { await navigator.clipboard.writeText(location.href); hint("הקישור למבט הזה הועתק"); }
 	catch { prompt("קישור למבט הנוכחי:", location.href); }
-	setTimeout(() => { if ($("hint").textContent === "הקישור הועתק") hint(""); }, 1800);
+	setTimeout(() => { if ($("hint").textContent === "הקישור למבט הזה הועתק") hint(""); }, 1800);
 });
 
 drawMap();
-$("loading").remove();
+renderViews();
+await loadBounds();
 
-const h = new URLSearchParams(location.hash.slice(1));
 if (h.get("pano") && panoById.has(h.get("pano"))) {
 	const fov = parseFloat(h.get("fov"));
 	if (fov) viewer.setFOV(fov);
@@ -1075,9 +1502,23 @@ if (h.get("pano") && panoById.has(h.get("pano"))) {
 		look: { yaw: parseFloat(h.get("yaw")) || 0, pitch: parseFloat(h.get("pitch")) || 0 }, animate: false,
 	});
 } else if (h.get("cam") && h.get("target")) {
-	viewer.setControls(viewer.orbitControls);
+	navMode = "rotate";
+	applyNavControls();
 	viewer.scene.view.setView(h.get("cam").split(",").map(Number), h.get("target").split(",").map(Number));
 	setModeButtons();
+	showWhere("מבט תלת־ממדי");
 } else {
-	enterPano(panos[0], { animate: false });
+	await goToView(homeView, 0); // open on the whole building, like the cover picture
 }
+setModeButtons();
+started = true;
+setInterval(() => {
+	const s = stateHash();
+	if (s !== location.hash) history.replaceState(null, "", s);
+}, 1000);
+
+// the cover picture fades into the live model
+setTimeout(() => {
+	$("loading").classList.add("done");
+	setTimeout(() => $("loading").remove(), 600);
+}, 400);

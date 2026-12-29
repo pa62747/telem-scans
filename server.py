@@ -437,6 +437,8 @@ def list_projects():
             continue
         info = read_json(os.path.join(PROJECTS, name, "project.json"), {})
         info["name"] = name
+        if os.path.isfile(os.path.join(PROJECTS, name, "data", "cover.webp")):
+            info["cover"] = "data/cover.webp"  # dollhouse picture from make_views.py
         out.append(info)
     return jsonify(out)
 
@@ -478,6 +480,66 @@ def delete_poi(name, pid):
     with _lock:
         pois = [p for p in read_json(_pois_path(name), []) if p["id"] != pid]
         write_json(_pois_path(name), pois)
+    return jsonify({"ok": True})
+
+
+# ------------------------------------------------------------------ saved views
+# Viewpoints chosen by the admin for the Views strip and the tour, with a small JPEG picture
+# taken from the screen. Without any, the viewer uses data/views_auto.json (make_views.py).
+def _views_path(name):
+    return os.path.join(project_dir(name), "views.json")
+
+
+def _num(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) > 1e7:
+        abort(400)
+    return float(v)
+
+
+@app.route("/api/<name>/views", methods=["GET"])
+@view_required
+def get_views(name):
+    return jsonify(read_json(_views_path(name), []))
+
+
+@app.route("/api/<name>/views", methods=["POST"])
+@admin_required
+def add_view(name):
+    body = request.get_json(force=True)
+    if not isinstance(body, dict):
+        abort(400)
+    view = {"id": uuid.uuid4().hex[:12], "title": str(body.get("title", "")).strip()[:120] or "מבט",
+            "kind": body.get("kind"), "created": time.strftime("%Y-%m-%d %H:%M")}
+    if view["kind"] == "pano":
+        if not isinstance(body.get("pano"), str) or not body["pano"]:
+            abort(400)
+        view.update(pano=body["pano"][:40], yaw=_num(body.get("yaw")), pitch=_num(body.get("pitch")),
+                    fov=_num(body.get("fov")))
+    elif view["kind"] == "cloud":
+        cam, target = body.get("cam"), body.get("target")
+        if not (isinstance(cam, list) and isinstance(target, list) and len(cam) == 3 and len(target) == 3):
+            abort(400)
+        view.update(cam=[_num(v) for v in cam], target=[_num(v) for v in target])
+    else:
+        abort(400)
+    thumb = body.get("thumb")
+    if thumb:
+        if not (isinstance(thumb, str) and thumb.startswith("data:image/jpeg;base64,") and len(thumb) < 400_000):
+            abort(400)
+        view["thumb"] = thumb
+    with _lock:
+        views = read_json(_views_path(name), [])
+        views.append(view)
+        write_json(_views_path(name), views)
+    return jsonify(view)
+
+
+@app.route("/api/<name>/views/<vid>", methods=["DELETE"])
+@admin_required
+def delete_view(name, vid):
+    with _lock:
+        views = [v for v in read_json(_views_path(name), []) if v["id"] != vid]
+        write_json(_views_path(name), views)
     return jsonify({"ok": True})
 
 

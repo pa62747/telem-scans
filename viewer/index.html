@@ -2,7 +2,7 @@
 <html lang="he">
 <head>
 	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
 	<title>צופה סריקות</title>
 	<link rel="stylesheet" href="/potree/build/potree/potree.css">
 	<link rel="stylesheet" href="/potree/libs/jquery-ui/jquery-ui.min.css">
@@ -30,39 +30,95 @@
 		<div id="potree_sidebar_container"></div>
 	</div>
 
-	<header id="topbar" dir="rtl">
-		<a class="home" href="/" title="כל הפרויקטים"><img src="/viewer/brand/logo.jpeg" alt="תלם מדידות הנדסיות"></a>
-		<div class="title" id="projTitle"></div>
-		<div class="group" role="group" aria-label="מצב תצוגה">
-			<button id="btnPano" class="seg active">פנורמה</button>
-			<button id="btnCloud" class="seg">ענן נקודות</button>
+	<!-- ===================================================== header -->
+	<header id="head" dir="rtl">
+		<a class="brand" href="/" title="כל הפרויקטים"><img src="/viewer/brand/logo.jpeg" alt="תלם מדידות הנדסיות"></a>
+		<div class="titleBox">
+			<h1 id="projTitle"></h1>
+			<div id="where" aria-live="polite"></div>
 		</div>
-		<button id="btnCeiling" title="הצגה או הסתרה של התקרה במצב ענן" hidden>תקרה</button>
-		<div class="sep"></div>
-		<div class="group" aria-label="מדידות">
-			<button data-measure="distance" title="מרחק בין נקודות. לחיצה ימנית מסיימת">📏 מרחק</button>
-			<button data-measure="height" title="הפרש גובה בין שתי נקודות">↕ גובה</button>
-			<button data-measure="area" title="שטח של פוליגון. לחיצה ימנית מסיימת">⬠ שטח</button>
-			<button data-measure="point" title="קואורדינטות של נקודה">⌖ נקודה</button>
-			<button id="btnClear" title="מחיקת כל המדידות">✕</button>
+		<div class="corner">
+			<button id="btnShare" class="pill" title="העתקת קישור למבט הנוכחי">
+				<svg viewBox="0 0 24 24"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5"/><path d="M8 10H5v11h14V10h-3"/></svg><span>שיתוף</span>
+			</button>
+			<button id="btnMore" class="pill round" title="עוד" aria-expanded="false" aria-controls="menu">
+				<svg viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></g></svg>
+			</button>
 		</div>
-		<div class="sep"></div>
-		<button id="btnSection" title="חתך אופקי או אנכי שאפשר להזיז בבניין">✂ חתך</button>
-		<div class="sep"></div>
-		<button id="btnAddPoi">📍 נקודת עניין</button>
-		<button id="btnPoiList">רשימה</button>
-		<div class="spacer"></div>
-		<button id="btnShare" title="העתקת קישור למבט הנוכחי">🔗 קישור</button>
-		<button id="btnTools" title="הגדרות וכלים מתקדמים של Potree">⚙</button>
 	</header>
+
+	<div id="levels" dir="rtl" role="group" aria-label="קומות" hidden></div>
+
+	<!-- ===================================================== "more" menu -->
+	<div id="menu" dir="rtl" role="menu" hidden>
+		<button id="mHome"><svg viewBox="0 0 24 24"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7zM3.5 7 12 11.5 20.5 7M12 11.5v10"/></svg><span>כל המבנה</span></button>
+		<button id="mTurn"><svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 0 1 14.6-5.9M20.5 12a8.5 8.5 0 0 1-14.6 5.9"/><path d="M18.5 2.5v4h-4M5.5 21.5v-4h4"/></svg><span>הסתובבות לאחור</span></button>
+		<button id="btnCeiling"><svg viewBox="0 0 24 24"><path d="M2.5 6h19M5.5 6v14M18.5 6v14M3 20h18"/></svg><span>הצגת תקרה</span></button>
+		<button id="mSaveView" hidden><svg viewBox="0 0 24 24"><path d="M4 7.5h3.2l1.8-3h6l1.8 3H20V20H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg><span>שמירת המבט כתצוגה</span></button>
+		<button id="btnTools"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>הגדרות תצוגה מתקדמות</span></button>
+		<button id="mHelp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 1 1 3.7 2.4c-.8.4-1.2.9-1.2 1.9M12 17h.01"/></svg><span>עזרה</span></button>
+		<small>© תלם מדידות הנדסיות</small>
+	</div>
+
+	<!-- ===================================================== tools rail -->
+	<nav id="rail" dir="rtl" aria-label="כלים">
+		<button id="btnMeasure" title="מדידה"><svg viewBox="0 0 24 24"><path d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg><span>מדידה</span></button>
+		<button id="btnSection" title="חתך אופקי או אנכי שאפשר להזיז בבניין"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6 20 18M8.6 16.4 20 6"/></svg><span>חתך</span></button>
+		<button id="btnAddPoi" title="נקודת עניין חדשה"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.4-7-11.5a7 7 0 0 1 14 0C19 14.6 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>נקודה</span></button>
+		<button id="btnPoiList" title="נקודות העניין"><svg viewBox="0 0 24 24"><path d="M8.5 6H21M8.5 12H21M8.5 18H21M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg><span>רשימה</span></button>
+		<button id="btnMap" title="מפה"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/></svg><span>מפה</span></button>
+	</nav>
+	<div id="measureMenu" dir="rtl" hidden>
+		<button data-measure="distance" title="מרחק בין נקודות. לחיצה ימנית מסיימת">מרחק</button>
+		<button data-measure="height" title="הפרש גובה בין שתי נקודות">גובה</button>
+		<button data-measure="area" title="שטח של פוליגון. לחיצה ימנית מסיימת">שטח</button>
+		<button data-measure="point" title="קואורדינטות של נקודה">נקודה</button>
+		<button id="btnClear" class="quiet" title="מחיקת כל המדידות">מחיקת המדידות</button>
+	</div>
+
+	<!-- ===================================================== zoom -->
+	<div id="zoom" role="group" aria-label="זום">
+		<button id="zoomIn" title="התקרבות"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+		<button id="zoomOut" title="התרחקות"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+		<button id="zoomReset" title="חזרה למבט רגיל"><svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M4.7 10a8 8 0 1 1 1.4 7"/></svg></button>
+	</div>
+
+	<!-- ===================================================== views strip and bottom bar -->
+	<div id="strip" dir="rtl" hidden>
+		<div id="viewCards"></div>
+	</div>
+
+	<div id="bar" dir="rtl" role="group" aria-label="תנועה">
+		<button id="btnTour" title="סיור אוטומטי בין התצוגות"><svg viewBox="0 0 24 24"><path d="M7 4.5v15L19.5 12z" fill="currentColor" stroke="none"/></svg><span>סיור</span></button>
+		<button id="btnViews" aria-expanded="false" aria-controls="strip" title="תצוגות"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>תצוגות</span></button>
+		<i></i>
+		<div class="modes">
+			<button id="navRotate" data-nav="rotate" title="סיבוב סביב המודל"><svg viewBox="0 0 24 24"><path d="M17 8.4c3 .8 5 2.1 5 3.6 0 2.8-4.5 5-10 5S2 14.8 2 12s4.5-5 10-5"/><path d="m9.5 4.5 2.5 2.5-2.5 2.5"/></svg><span>סיבוב</span></button>
+			<button id="navPan" data-nav="pan" title="הזזת המודל"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg><span>הזזה</span></button>
+			<button id="navFly" data-nav="fly" title="טיסה חופשית בתוך הסריקה"><svg viewBox="0 0 24 24"><path d="M21.5 2.5 10.5 13.5M21.5 2.5l-7 19-4-8-8-4z"/></svg><span>טיסה</span></button>
+			<button id="navWalk" data-nav="walk" title="הליכה בין נקודות הצילום, בגובה העיניים"><svg viewBox="0 0 24 24"><circle cx="13.5" cy="4" r="2"/><path d="M13 7.5 11 13.5l3 3V21M11 13.5 8.5 20.5M10.5 9 7 12M13 8l4 3.5"/></svg><span>הליכה</span></button>
+		</div>
+		<i></i>
+		<button id="btnFull" title="מסך מלא"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>מסך מלא</span></button>
+	</div>
+
+	<div id="tourBar" dir="rtl" role="group" aria-label="סיור" hidden>
+		<button id="tourPause">השהיה</button>
+		<button id="tourNext">הבא</button>
+		<button id="tourExit">יציאה מהסיור</button>
+		<span id="tourStep"></span>
+		<div id="tourProgress"><b></b></div>
+	</div>
 
 	<div id="hint" dir="rtl"></div>
 
+	<!-- ===================================================== panels -->
 	<section id="mapPanel" dir="rtl">
 		<div class="mapHead">
 			<span>מפה</span>
 			<select id="levelSel"></select>
 			<button id="btnMapSize" title="הגדלה / הקטנה">⤢</button>
+			<button id="btnMapClose" title="סגירה">✕</button>
 		</div>
 		<div id="mapBox">
 			<img id="mapImg" alt="">
@@ -70,12 +126,12 @@
 		</div>
 	</section>
 
-	<aside id="poiPanel" dir="rtl" hidden>
+	<aside id="poiPanel" class="card" dir="rtl" hidden>
 		<div class="panelHead"><span>נקודות עניין</span><button id="btnPoiClose">✕</button></div>
 		<ul id="poiList"></ul>
 	</aside>
 
-	<section id="sectionPanel" dir="rtl" hidden>
+	<section id="sectionPanel" class="card" dir="rtl" hidden>
 		<div class="panelHead"><span>חתך</span><button id="btnSectionClose" title="סגירת החתך">✕</button></div>
 		<div class="secBody">
 			<div class="segRow">
@@ -113,7 +169,7 @@
 		</div>
 	</section>
 
-	<section id="measureInfo" dir="rtl" hidden>
+	<section id="measureInfo" class="card" dir="rtl" hidden>
 		<div class="panelHead"><span>פירוק מדידות (מטר)</span><button id="btnMeasureInfoClose" title="הסתרה">✕</button></div>
 		<table>
 			<thead><tr><th></th><th title="המרחק הישר בין הנקודות">משופע</th><th title="המרחק במישור, בלי הפרש הגובה">אופקי</th><th title="הפרש הגובה מהנקודה הראשונה לשנייה">הפרש גובה</th><th>שיפוע</th></tr></thead>
@@ -121,6 +177,7 @@
 		</table>
 	</section>
 
+	<!-- ===================================================== dialogs -->
 	<dialog id="poiDialog" dir="rtl">
 		<form method="dialog">
 			<h3>נקודת עניין חדשה</h3>
@@ -133,15 +190,46 @@
 		</form>
 	</dialog>
 
+	<dialog id="viewDialog" dir="rtl">
+		<form method="dialog">
+			<h3>שמירת המבט כתצוגה</h3>
+			<img id="viewThumb" alt="">
+			<label>שם התצוגה<input id="viewTitle" required maxlength="120" placeholder="למשל: כניסה ראשית"></label>
+			<div class="dlgBtns">
+				<button value="ok" class="primary">שמירה</button>
+				<button value="cancel" formnovalidate>ביטול</button>
+			</div>
+		</form>
+	</dialog>
+
+	<dialog id="helpDialog" dir="rtl">
+		<form method="dialog"><button class="close" aria-label="סגירה">✕</button></form>
+		<h2>איך מטיילים בסריקה</h2>
+		<h3>הליכה</h3>
+		<p>מבט מנקודות הצילום, בגובה העיניים. גרירה מסובבת את המבט, הגלגלת או + / − מקרבים. לחיצה על עיגול על הרצפה עוברת לנקודה הבאה, ולחיצה כפולה על מקום בתמונה קופצת לנקודה הקרובה אליו.</p>
+		<h3>סיבוב והזזה</h3>
+		<p>מבט על כל המבנה, בלי תקרות. ב"סיבוב" גרירה מסובבת את המודל, ב"הזזה" גרירה מזיזה אותו. הגלגלת מקרבת. לחיצה כפולה על מקום מתקרבת אליו.</p>
+		<h3>טיסה</h3>
+		<p>תנועה חופשית בתוך הסריקה: גרירה מסובבת את המבט, המקשים W A S D זזים, R ו-F עולים ויורדים.</p>
+		<h3>תצוגות וסיור</h3>
+		<p>"תצוגות" פותח תמונות של מבטים נבחרים, ולחיצה על תמונה עוברת אליו. "סיור" עובר על כל התצוגות לבד. גרירה של המודל עוצרת את הסיור במקום.</p>
+		<h3>כלים</h3>
+		<p>בסרגל הצד: מדידה (מרחק, גובה, שטח וקואורדינטות, עם פירוק לאופקי ואנכי), חתך אופקי או אנכי שזז בבניין, נקודות עניין ומפה.</p>
+		<p class="fine">© תלם מדידות הנדסיות. הסריקה מוצגת ללקוח בלבד.</p>
+	</dialog>
+
 	<div id="fade"></div>
 	<div id="sessionLost" dir="rtl" hidden>
-		<div>
+		<div class="card">
 			<h2>החיבור פג</h2>
 			<p>צריך להיכנס מחדש. אם קיבלת קישור שיתוף, ייתכן שהוא בוטל או שפג תוקפו.</p>
 			<a href="/login">כניסה מחדש</a>
 		</div>
 	</div>
-	<div id="loading" dir="rtl">טוען…</div>
+	<div id="loading" dir="rtl">
+		<img id="coverImg" alt="" hidden>
+		<div class="loadingNote">טוען את הסריקה…</div>
+	</div>
 
 	<script type="module" src="/viewer/app.js"></script>
 </body>

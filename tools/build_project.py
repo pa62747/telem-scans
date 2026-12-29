@@ -56,6 +56,7 @@ def main():
         py = sys.executable
         run([py, os.path.join(HERE, "extract_e57.py"), src, data])
         run([py, os.path.join(HERE, "prepare_viewer.py"), proj])
+        run([py, os.path.join(HERE, "make_views.py"), proj])  # cover picture + default views
         for las, out in (("cloud_body.las", "cloud"), ("cloud_top.las", "cloud_top")):
             shutil.rmtree(os.path.join(proj, out), ignore_errors=True)
             run([CONVERTER, os.path.join(data, las), "-o", os.path.join(proj, out)])

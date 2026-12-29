@@ -175,8 +175,9 @@
 				a.href = `/p/${encodeURIComponent(p.name)}`;
 				const thumb = document.createElement("div");
 				thumb.className = "thumb";
-				thumb.style.backgroundImage = `url("/projects/${encodeURIComponent(p.name)}/data/map_0.png")`;
+				thumb.style.backgroundImage = `url("/projects/${encodeURIComponent(p.name)}/${p.cover || "data/map_0.png"}")`;
 				if (p.type === "mesh") thumb.style.backgroundSize = "cover";
+				if (p.cover) thumb.style.backgroundColor = "#e9eef4";
 				a.append(thumb);
 				const body = document.createElement("div");
 				body.className = "body";
