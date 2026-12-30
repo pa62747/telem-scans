@@ -13,6 +13,10 @@
 		header .who { font-size: 13px; font-weight: 400; color: #6b7580; }
 		header button { background: none; border: 1px solid #c9d1dc; color: #183860; border-radius: 6px;
 			padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+		@media (max-width: 600px) {
+			header { padding: 8px 14px; gap: 10px; } header img { height: 42px; } header .who { display: none; }
+			header button { flex: none; min-height: 40px; } main { padding: 16px 14px !important; }
+		}
 		main { padding: 24px 28px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 		.card { background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 		.card a { display: block; text-decoration: none; color: inherit; }
@@ -51,7 +55,7 @@
 </head>
 <body>
 	<header>
-		<img src="/viewer/brand/logo.jpeg" alt="תלם מדידות הנדסיות">
+		<img src="/viewer/brand/logo.png" alt="תלם מדידות הנדסיות">
 		<span>פרויקטים</span>
 		<span class="grow"></span>
 		<span class="who" id="who"></span>

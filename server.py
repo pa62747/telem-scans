@@ -174,7 +174,7 @@ FORM_PAGE = """<!DOCTYPE html>
  .err{color:#c92a2a;font-size:13px;margin-bottom:10px}
 </style></head><body>
 <form method="post">
- <img class="logo" src="/viewer/brand/logo.jpeg" alt="תלם מדידות הנדסיות">
+ <img class="logo" src="/viewer/brand/logo.png" alt="תלם מדידות הנדסיות">
  <h1>{{ title }}</h1>{% if subtitle %}<p>{{ subtitle }}</p>{% endif %}
  {% if error %}<div class="err">{{ error }}</div>{% endif %}
  {% if user_field %}<label>שם משתמש<input name="username" autocomplete="username" required autofocus></label>{% endif %}
@@ -189,7 +189,7 @@ MESSAGE_PAGE = """<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="
 <title>{{ title }}</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;
 justify-content:center;background:#183860;color:#eef1f4;font-family:"Segoe UI",Arial,sans-serif;
 text-align:center}img{width:220px;background:#fff;border-radius:10px;padding:8px 12px}</style></head><body>
-<div><img src="/viewer/brand/logo.jpeg" alt="תלם מדידות הנדסיות"><h1>{{ title }}</h1><p>{{ text }}</p></div></body></html>"""
+<div><img src="/viewer/brand/logo.png" alt="תלם מדידות הנדסיות"><h1>{{ title }}</h1><p>{{ text }}</p></div></body></html>"""
 
 
 @app.errorhandler(403)

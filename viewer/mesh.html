@@ -3,139 +3,187 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0e1f31">
+  <meta name="theme-color" content="#eef2f7">
   <link rel="icon" type="image/png" href="/viewer/brand/mark.png">
   <title>מודל תלת-ממדי</title>
-  <link rel="stylesheet" href="https://js.arcgis.com/4.32/esri/themes/dark/main.css">
+  <link rel="stylesheet" href="https://js.arcgis.com/4.32/esri/themes/light/main.css">
   <style>
+    /* same look as the panorama viewer (app.css): white floating surfaces on a light, misty backdrop */
     :root {
-      --bg: rgba(14, 31, 49, .95); --raised: #1c3550; --fg: #f4f2ec; --muted: #b4c0cc; --line: #34506c;
-      --accent: #dfb056; --on-accent: #10243a; --err: #ff9c8f; --rail: 84px; --gap: 12px;
+      --navy: #183860; --gold: #d4a452; --ink: #1d2733; --muted: #5d6977; --line: rgba(24, 56, 96, .14); --hover: rgba(24, 56, 96, .07);
+      --soft: #f1f4f7; --err: #b3261e; --shadow: 0 8px 28px rgba(24, 48, 80, .14), 0 1px 3px rgba(24, 48, 80, .10);
+      --edge: 16px; --railw: 70px; --head: 84px;
+      --mist: radial-gradient(120% 70% at 50% 108%, #dfe6ee 0%, rgba(223, 230, 238, 0) 60%), linear-gradient(180deg, #d9e5f1 0%, #f4f7fa 52%, #e9eef3 100%);
     }
-    /* Esri widgets in the same accent colour */
-    body.calcite-mode-dark, body .esri-widget {
-      --calcite-color-brand: #dfb056; --calcite-color-brand-hover: #ecc478; --calcite-color-brand-press: #c4953c;
-      --calcite-color-text-inverse: #10243a;
+    /* Esri widgets in the same colours */
+    body.calcite-mode-light, body .esri-widget {
+      --calcite-color-brand: #183860; --calcite-color-brand-hover: #244d80; --calcite-color-brand-press: #10284a;
+      --calcite-color-text-1: #1d2733; --calcite-color-text-2: #3f4b59; --calcite-color-text-3: #5d6977;
+      --calcite-color-border-input: #b9c4d0; --calcite-corner-radius: 8px;
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1f31; overscroll-behavior: none; }
-    body { font: 15px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: var(--fg); -webkit-text-size-adjust: 100%; }
-    #viewDiv { position: fixed; inset: 0; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #eef2f7; overscroll-behavior: none; }
+    body { font: 15px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: var(--ink); -webkit-text-size-adjust: 100%; }
+    #viewDiv { position: fixed; inset: 0; background: var(--mist); }
+    #viewDiv .esri-view-root, #viewDiv .esri-view-surface { background: none; }
     button, select, input { font: inherit; color: inherit; }
     button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    :focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+    .esri-view :focus:not(button, input, a, [role=button]), .esri-view .esri-view-surface:focus::after { outline: none !important; } /* no frame around the whole page after a click */
     [hidden] { display: none !important; }
+    #tools svg, #more svg, #panelHead svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-    /* tool rail: right edge on wide screens, bottom bar on phones */
+    #head {
+      position: fixed; inset: 0 0 auto 0; z-index: 10; height: var(--head); padding: 0 20px; pointer-events: none;
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
+      background: linear-gradient(rgba(244, 247, 250, .96) 60%, rgba(244, 247, 250, .8) 80%, rgba(244, 247, 250, 0));
+    }
+    #head a { pointer-events: auto; justify-self: start; border-radius: 8px; }
+    #head img { display: block; height: 52px; width: auto; }
+    #head .small { display: none; }
+    h1 {
+      margin: 0; min-width: 0; font: 700 32px/1.2 "FrankRuehl", "Frank Ruhl Libre", "David", "Times New Roman", serif; color: var(--navy);
+      text-align: center; overflow-wrap: anywhere;
+    }
+    #status {
+      position: fixed; z-index: 10; top: calc(var(--head) + 4px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(560px, calc(100vw - 32px));
+      padding: 7px 16px; border-radius: 18px; background: #fff; box-shadow: var(--shadow); font-size: 13.5px; text-align: center; overflow-wrap: anywhere;
+    }
+    #status.done, body:not(.ready) #status:not(.err) { display: none; } /* while loading, the text is on the loading screen */
+    #status.err { color: var(--err); z-index: 13; }
+
+    /* tool rail: floating on the right, bottom bar on phones */
     #tools {
-      position: fixed; z-index: 11; inset: 0 0 0 auto; width: var(--rail); padding: 8px 6px;
-      display: flex; flex-direction: column; gap: 2px; overflow-y: auto; scrollbar-width: none;
-      background: var(--bg); border-left: 1px solid var(--line);
+      position: fixed; z-index: 11; right: var(--edge); top: 50%; transform: translateY(-50%); width: var(--railw); padding: 6px;
+      display: flex; flex-direction: column; gap: 2px; border-radius: 16px; background: #fff; box-shadow: var(--shadow);
     }
-    #tools::-webkit-scrollbar { display: none; }
-    #tools button {
-      flex: 0 0 auto; min-height: 58px; padding: 6px 2px; border: 0; border-radius: 8px; background: none; color: var(--muted);
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12.5px; line-height: 1.15;
+    #tools button, #more button {
+      min-height: 54px; padding: 6px 2px 5px; border: 0; border-radius: 11px; background: none; color: var(--navy);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12.5px; line-height: 1.15;
     }
-    #tools button:hover { background: var(--raised); color: var(--fg); }
-    #tools button.active { background: var(--accent); color: var(--on-accent); font-weight: 600; }
-    #tools button:focus-visible { outline-offset: -2px; }
-    #tools svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-    #tools hr { flex: 0 0 auto; width: 36px; margin: 5px auto; border: 0; border-top: 1px solid var(--line); }
+    #tools button:hover, #more button:hover { background: var(--hover); }
+    #tools button.active, #more button.active { background: var(--navy); color: #fff; }
+    #tools button[aria-expanded="true"]:not(.active) { background: var(--hover); }
+    #tools hr { width: 36px; margin: 3px auto; border: 0; border-top: 1px solid var(--line); }
+    #more {
+      position: fixed; z-index: 12; right: calc(var(--edge) + var(--railw) + 10px); top: 50%; transform: translateY(-50%); width: 260px; padding: 8px;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; border-radius: 16px; background: #fff; box-shadow: var(--shadow);
+    }
+    #more button { min-height: 66px; }
 
-    #ui {
-      position: fixed; z-index: 10; top: var(--gap); right: calc(var(--rail) + var(--gap)); width: 340px;
-      max-height: calc(100% - 2 * var(--gap)); display: flex; flex-direction: column; align-items: flex-start; gap: 10px; pointer-events: none;
+    /* view navigation */
+    #nav { position: fixed; z-index: 10; left: var(--edge); top: 50%; transform: translateY(-50%); padding: 5px; display: flex; flex-direction: column; gap: 2px; border-radius: 14px; background: #fff; box-shadow: var(--shadow); }
+    #nav:empty { display: none; }
+    #nav .esri-widget, #nav .esri-widget--button {
+      width: 40px; height: auto; margin: 0; border: 0; box-shadow: none; background: none; color: var(--navy);
+      --calcite-color-foreground-1: transparent; --calcite-color-text-3: #183860; --calcite-color-text-1: #183860;
     }
-    #ui > * { pointer-events: auto; }
-    #head { display: flex; align-items: center; gap: 11px; max-width: 100%; padding: 7px 8px 7px 16px; border-radius: 8px; background: var(--bg); }
-    #head a { flex: none; } #head img { display: block; width: 46px; height: 46px; }
-    #head > div { min-width: 0; }
-    h1 { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
-    #status { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-    #status.done { display: none; }
-    #status.err { display: block; color: var(--err); }
+    #nav .esri-widget--button, #nav .esri-compass { height: 40px; border-radius: 10px; }
+    #nav .esri-widget--button:hover { background: var(--hover); }
 
-    #panel { width: 100%; min-height: 0; display: none; flex-direction: column; background: var(--bg); border-radius: 8px; overflow: hidden; }
+    #panel {
+      position: fixed; z-index: 11; top: 100px; right: calc(var(--edge) + var(--railw) + 10px); width: 330px; max-height: calc(100% - 130px);
+      display: none; flex-direction: column; overflow: hidden; border-radius: 16px; background: #fff; box-shadow: var(--shadow);
+    }
     #panel.open { display: flex; }
-    #panelHead { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 14px 4px 4px; border-bottom: 1px solid var(--line); }
+    #panelHead { flex: none; display: flex; align-items: center; padding: 3px 14px 3px 4px; border-bottom: 1px solid var(--line); color: var(--navy); }
     #panelTitle { flex: 1; font-size: 16px; font-weight: 650; }
-    #panelHead button { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); }
-    #panelHead button:hover { background: var(--raised); color: var(--fg); }
-    #panelHead svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    #panelHead button { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--muted); }
+    #panelHead button:hover { background: var(--hover); color: var(--navy); }
     #panelFold { display: none !important; }
-    #panelScroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 10px; }
+    #panelScroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 10px; scrollbar-width: thin; }
     #panelHint { font-size: 13.5px; color: var(--muted); padding: 10px 14px 2px; }
-    #panelHint:empty { display: none; }
+    #panelHint:empty, #panel.answered #panelHint { display: none; }
     #panelBody { padding: 6px 6px 0; }
-    #panelBody .esri-widget { background: transparent; width: 100%; max-width: 100%; }
+    #panelBody .esri-widget { background: transparent; width: 100%; max-width: 100%; box-shadow: none; }
+
+    .esri-widget .esri-slider__segment-1 { background-color: var(--navy) !important; }
+    .esri-widget .esri-slider__thumb { border-color: var(--navy) !important; }
+    .esri-daylight .esri-slider__thumb { background-color: var(--navy) !important; box-shadow: none; }
+
+    /* measurement results: the answer first, large */
+    .result { padding: 8px 8px 4px; }
+    .result .big { font-size: 34px; font-weight: 650; line-height: 1.15; color: var(--navy); }
+    .result dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 0; }
+    .result dl div { padding: 7px 10px; border-radius: 10px; background: var(--soft); }
+    .result dt, .result .cap { font-size: 13px; color: var(--muted); }
+    .result dd { margin: 0; font-size: 18px; font-weight: 600; }
+    .num { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
 
     .pad { padding: 5px 8px; }
     .note { font-size: 13px; color: var(--muted); }
     .row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; }
     .row label { flex: 1; }
-    .row output { color: var(--muted); font-variant-numeric: tabular-nums; }
-    input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
-    input[type=range] { display: block; width: 100%; height: 36px; margin: 0; accent-color: var(--accent); touch-action: none; }
-    select { min-height: 40px; max-width: 60%; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+    .row output { color: var(--navy); font-weight: 600; font-variant-numeric: tabular-nums; }
+    input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--navy); }
+    input[type=range] { display: block; width: 100%; height: 36px; margin: 0; accent-color: var(--navy); touch-action: none; }
+    select { min-height: 40px; max-width: 60%; background: #fff; border: 1px solid #b9c4d0; border-radius: 8px; padding: 4px 8px; }
     .seg { display: flex; gap: 8px; margin: 6px 8px; }
-    .seg button { flex: 1; min-height: 44px; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
-    .seg button:hover { border-color: var(--accent); }
+    .seg button { flex: 1; min-height: 44px; background: var(--soft); border: 0; border-radius: 10px; padding: 6px; color: var(--navy); }
+    .seg button:hover { background: #e4eaf0; }
     #walkPad { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     #walkPad button { touch-action: none; min-height: 52px; }
-    #walkPad button:active { background: var(--accent); color: var(--on-accent); }
+    #walkPad button:active { background: var(--navy); color: #fff; }
     table.coords { width: 100%; border-collapse: collapse; font-size: 14px; }
-    table.coords td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
+    table.coords td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
     table.coords tr:last-child td { border-bottom: 0; }
     table.coords td:first-child { color: var(--muted); width: 48%; }
+    table.coords .ltr { font-weight: 600; color: var(--navy); }
     .ltr { direction: ltr; text-align: left; font-variant-numeric: tabular-nums; user-select: text; }
 
-    #loading { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; gap: 28px; background: #f7f7f7; transition: opacity .4s; }
+    #loading { position: fixed; inset: 0; z-index: 12; display: grid; place-content: center; justify-items: center; gap: 24px; background: var(--mist), #eef2f7; transition: opacity .5s; }
     #loading.done { opacity: 0; pointer-events: none; }
-    #loading i { display: block; width: 180px; height: 3px; border-radius: 2px; overflow: hidden; background: #d5d9dd; }
-    #loading img { width: min(262px, 70vw); height: auto; }
-    #loading i::after { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); animation: slide 1.2s ease-in-out infinite alternate; }
+    #loading img { width: min(300px, 70vw); height: auto; }
+    #loading i { display: block; width: 180px; height: 3px; border-radius: 2px; overflow: hidden; background: #cfd8e2; }
+    #loading i::after { content: ""; display: block; width: 40%; height: 100%; background: var(--gold); animation: slide 1.2s ease-in-out infinite alternate; }
+    #loadNote { font-size: 14px; color: var(--muted); }
     @keyframes slide { from { transform: translateX(0); } to { transform: translateX(-150%); } }
     @media (prefers-reduced-motion: reduce) { #loading, #loading i::after { transition: none; animation: none; } }
     @media (pointer: coarse) {
       .keys { display: none; }
-      .esri-ui-corner .esri-widget--button, .esri-ui-corner .esri-compass { width: 44px; height: 44px; }
-      .esri-view .esri-view-surface--inset-outline:focus::after { outline: none !important; }
+      #nav .esri-widget, #nav .esri-widget--button { width: 44px; } #nav .esri-widget--button, #nav .esri-compass { height: 44px; }
     }
-    @media (min-width: 701px) and (max-height: 500px) { #ui { width: 300px; } #tools button { min-height: 50px; } }
+    @media (min-width: 701px) and (max-height: 560px) {
+      :root { --head: 56px; --railw: 62px; }
+      #head img { height: 38px; } h1 { font-size: 22px; }
+      #tools button { min-height: 42px; font-size: 11px; padding: 3px 2px; } #tools svg { width: 18px; height: 18px; }
+      #panel { top: 58px; max-height: calc(100% - 66px); width: 300px; }
+    }
 
     @media (max-width: 700px) {
-      :root { --bar: calc(66px + env(safe-area-inset-bottom)); }
+      :root { --edge: 10px; --head: 60px; --barh: 64px; --foot: calc(var(--barh) + 10px + env(safe-area-inset-bottom)); }
+      #head { height: calc(var(--head) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 10px 0; grid-template-columns: 44px 1fr 44px; gap: 8px; }
+      #head img { height: 44px; } #head .wide { display: none; } #head .small { display: block; }
+      h1 { font-size: 22px; }
+      #status { top: calc(var(--head) + env(safe-area-inset-top)); }
       #tools {
-        inset: auto 0 0 0; width: auto; height: var(--bar); padding: 4px 6px env(safe-area-inset-bottom); flex-direction: row;
-        overflow: auto hidden; overscroll-behavior: contain; border-left: 0; border-top: 1px solid var(--line);
+        inset: auto 10px calc(10px + env(safe-area-inset-bottom)) 10px; width: auto; height: var(--barh); transform: none; padding: 5px;
+        flex-direction: row; border-radius: 18px;
       }
-      #tools button { width: 70px; min-height: 0; }
-      #tools hr { width: 0; height: 32px; margin: auto 3px; border-top: 0; border-right: 1px solid var(--line); }
-      #ui { inset: calc(10px + env(safe-area-inset-top)) 10px calc(var(--bar) + 24px) 10px; width: auto; max-height: none; justify-content: space-between; }
-      #head { max-width: calc(100% - 56px); padding: 5px 6px 5px 12px; }
-      #head img { width: 38px; height: 38px; }
-      h1 { font-size: 16px; }
-      #panel { max-height: min(52%, 420px); }
+      #tools button { flex: 1 1 0; min-width: 0; min-height: 0; }
+      #tools hr { display: none; }
+      #more { inset: auto 10px calc(var(--foot) + 24px) 10px; width: auto; transform: none; }
+      #nav { top: calc(var(--head) + 40px + env(safe-area-inset-top)); transform: none; }
+      #panel { inset: auto 10px calc(var(--foot) + 24px) 10px; width: auto; max-height: min(46%, 380px); }
       #panel.folded #panelScroll { display: none; }
       #panel.folded #panelHead { border-bottom: 0; }
       #panelFold { display: grid !important; }
       #panel.folded #panelFold svg { transform: rotate(180deg); }
+      .result .big { font-size: 30px; }
+      .result dl { margin-top: 6px; }
       select { font-size: 16px; } /* smaller text makes iOS zoom the page */
     }
   </style>
 </head>
-<body class="calcite-mode-dark">
+<body class="calcite-mode-light">
   <div id="viewDiv"></div>
-  <div id="loading"><img src="/viewer/brand/logo.png" width="393" height="150" alt="תלם מדידות הנדסיות"><i></i></div>
-  <div id="ui">
-    <div id="head">
-      <a href="/" title="לכל הפרויקטים"><img src="/viewer/brand/mark.png" width="46" height="46" alt="תלם מדידות הנדסיות – לכל הפרויקטים"></a>
-      <div>
-        <h1 id="title">מודל תלת-ממדי</h1>
-        <div id="status" role="status">טוען את המודל…</div>
-      </div>
-    </div>
+  <div id="loading"><img src="/viewer/brand/logo.png" width="393" height="150" alt="תלם מדידות הנדסיות"><i></i><div id="loadNote" role="status">טוען את המודל…</div></div>
+  <header id="head">
+    <a href="/" title="לכל הפרויקטים"><img class="wide" src="/viewer/brand/logo.png" width="393" height="150" alt="תלם מדידות הנדסיות – לכל הפרויקטים"><img class="small" src="/viewer/brand/mark.png" width="148" height="148" alt="תלם מדידות הנדסיות – לכל הפרויקטים"></a>
+    <h1 id="title">מודל תלת-ממדי</h1>
+  </header>
+  <div id="status" role="status"></div>
+  <div id="nav"></div>
     <section id="panel" aria-labelledby="panelTitle">
       <div id="panelHead">
         <span id="panelTitle"></span>
@@ -158,8 +206,8 @@
         </div>
       </div>
     </section>
-  </div>
   <nav id="tools" aria-label="כלים"></nav>
+  <div id="more" role="group" aria-label="כלים נוספים" hidden></div>
 
   <script src="https://js.arcgis.com/4.32/"></script>
   <script>
@@ -172,12 +220,13 @@
     "esri/widgets/DirectLineMeasurement3D", "esri/widgets/AreaMeasurement3D",
     "esri/widgets/ElevationProfile", "esri/widgets/LineOfSight", "esri/widgets/Slice",
     "esri/widgets/Daylight", "esri/widgets/ShadowCast",
-    "esri/widgets/NavigationToggle", "esri/widgets/Home", "esri/widgets/Fullscreen"
+    "esri/widgets/Zoom", "esri/widgets/NavigationToggle", "esri/widgets/Compass", "esri/widgets/Home", "esri/widgets/Fullscreen",
+    "esri/core/reactiveUtils"
   ], (intl, Map, Basemap, Ground, Camera, SceneView, IntegratedMeshLayer, BaseTileLayer, BaseElevationLayer, TileInfo,
       SceneModification, SceneModifications, Polygon, Point, projection,
       SliceAnalysis, SlicePlane,
       DirectLineMeasurement3D, AreaMeasurement3D, ElevationProfile, LineOfSight, Slice,
-      Daylight, ShadowCast, NavigationToggle, Home, Fullscreen) => {
+      Daylight, ShadowCast, Zoom, NavigationToggle, Compass, Home, Fullscreen, reactiveUtils) => {
 
     intl.setLocale("he");
 
@@ -193,7 +242,8 @@
     const $ = (id) => document.getElementById(id);
     const esc = (t) => { const d = document.createElement("i"); d.textContent = t; return d.innerHTML; };
     const status = $("status");
-    const setStatus = (t, err) => { status.textContent = t; status.className = err ? "err" : ""; if (err) $("loading").classList.add("done"); };
+    const setStatus = (t, err) => { status.textContent = t; status.className = err ? "err" : ""; if (err) showView(); };
+    const showView = () => { $("loading").classList.add("done"); document.body.classList.add("ready"); };
     const phone = matchMedia("(max-width: 700px)");       // bottom bar layout
     const touch = matchMedia("(pointer: coarse)").matches; // finger input, usually a weaker GPU
     let dropTimer = 0;
@@ -425,8 +475,10 @@
         container: "viewDiv", map, viewingMode: "local", spatialReference: sr,
         clippingArea: meshExtent.clone().expand(1.6),
         qualityProfile: touch ? "medium" : "high",
+        alphaCompositingEnabled: true, // the sky is the light page backdrop behind the canvas
+        ui: { components: ["attribution"] },
         environment: {
-          background: { type: "color", color: [14, 31, 49, 1] },
+          background: { type: "color", color: [0, 0, 0, 0] },
           starsEnabled: false, atmosphereEnabled: false,
           // start at 11:00 today so the model is lit even when opened at night
           lighting: { type: "sun", date: new Date(new Date().setHours(11, 0, 0, 0)), directShadowsEnabled: !touch }
@@ -438,30 +490,57 @@
       try { view.qualitySettings.sceneService.integratedMesh.lodFactor = touch ? 1 : 3; } catch (e) { console.warn(e); }
       window.viewerDebug = { terrain: (x, y) => surfaceAt(x, y) }; // used by test/browser.js
 
-      if (touch) view.ui.remove(["zoom", "navigation-toggle"]); // fingers do both
-      if (document.fullscreenEnabled) view.ui.add(new Fullscreen({ view, element: document.body }), "top-left"); // the whole page, so the tools stay
+      const nav = (Widget, props = {}) => { const el = document.createElement("div"); $("nav").appendChild(el); return new Widget({ view, container: el, ...props }); };
+      if (!touch) { nav(Zoom); nav(NavigationToggle); } // fingers do both
+      nav(Compass);
+      const home = nav(Home);
+      if (document.fullscreenEnabled) nav(Fullscreen, { element: document.body }); // the whole page, so the tools stay
       // keep the model centred in the part of the screen the tools do not cover
       const fitPadding = () => {
         const r = $("tools").getBoundingClientRect();
-        view.padding = phone.matches ? { right: 0, bottom: r.height } : { right: r.width, bottom: 0 };
+        view.padding = phone.matches ? { right: 0, top: 0, bottom: innerHeight - r.top } : { right: innerWidth - r.left, top: 40, bottom: 0 };
       };
       phone.addEventListener("change", fitPadding);
 
       // a tall phone screen needs a steeper view, otherwise half of it is empty sky
-      const maskCamera = maskPolygon ? { target: maskPolygon.extent.clone().expand(phone.matches ? 1.1 : 1.4), tilt: phone.matches ? 42 : 60 }
-        : { target: meshExtent, tilt: phone.matches ? 40 : 55 };
-      view.when(() => view.goTo(maskCamera, { animate: false })).then(() => {
-        view.ui.add(new Home({ view }), "top-left");
-        $("loading").classList.add("done");
-        setStatus(touch ? "אצבע: הזזה · שתי אצבעות: זום, סיבוב והטיה" : "גרירה: הזזה · מקש ימני: סיבוב · גלגלת: זום");
-        setTimeout(() => { if (!status.classList.contains("err")) status.classList.add("done"); }, 9000);
+      const area = maskPolygon ? maskPolygon.extent : meshExtent;
+      const homeCamera = () => ({ target: area.clone().expand(maskPolygon ? 1 : phone.matches ? 0.75 : 0.8), tilt: phone.matches ? 32 : 50 });
+      // The model is on screen when points in the middle of the view hit it; until then the loading screen stays.
+      const modelDrawn = () => {
+        const w = view.width - (view.padding.right || 0), h = view.height - (view.padding.bottom || 0);
+        const n = [[.5, .5], [.4, .5], [.6, .5], [.5, .4], [.5, .62]].filter(([a, b]) => view.toMap({ x: a * w, y: b * h }, { include: [mesh] })).length;
+        return n >= 3;
+      };
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const whenDrawn = async () => {
+        const t0 = Date.now();
+        while (!modelDrawn()) {
+          const s = (Date.now() - t0) / 1000;
+          if (s > 45) return false;
+          if (s > 8) $("loadNote").textContent = "המודל גדול, עוד רגע…";
+          await wait(250);
+        }
+        // then a short while for the sharper detail, without holding a slow connection back
+        await Promise.race([reactiveUtils.whenOnce(() => !view.updating), wait(4000)]);
+        return true;
+      };
+      view.when(() => view.goTo(homeCamera(), { animate: false })).then(() => {
+        home.viewpoint = view.viewpoint.clone();
+        return whenDrawn();
+      }).then((drawn) => {
+        if (!status.classList.contains("err")) {
+          setStatus(!drawn ? "החיבור איטי והמודל עדיין נטען. הוא יופיע כאן בהדרגה."
+            : touch ? "אצבע: הזזה · שתי אצבעות: זום, סיבוב והטיה" : "גרירה: הזזה · מקש ימני: סיבוב · גלגלת: זום");
+          setTimeout(() => { if (!status.classList.contains("err")) status.classList.add("done"); }, 9000);
+        }
+        showView();
       }).catch((e) => setStatus("שגיאה בהצגה: " + e.message, true));
 
       // ---- layer controls ----
       $("chkMask").onchange = (e) => {
         mesh.modifications = e.target.checked ? maskMods : null;
         updateGround();
-        view.goTo(e.target.checked ? maskCamera : { target: meshExtent, tilt: 55 });
+        view.goTo(e.target.checked ? homeCamera() : { target: meshExtent, tilt: 50 });
       };
       $("chkSat").onchange = (e) => { satellite.visible = e.target.checked; };
       let groundMode = "blend";
@@ -477,26 +556,26 @@
 
       const tools = [
         { id: "layers", label: "שכבות", hint: "", run: () => { $("layersCard").hidden = false; return () => { $("layersCard").hidden = true; }; } },
-        { id: "dist", group: true, label: "מרחק", hint: "לחיצה על שתי נקודות במודל. מוצגים מרחק ישיר, אופקי ואנכי.",
-          run: (el) => widget(new DirectLineMeasurement3D({ view, container: el, unit: "metric" })) },
+        { id: "dist", label: "מרחק", hint: "לחיצה על שתי נקודות במודל. מוצגים מרחק ישיר, אופקי ואנכי.",
+          run: (el) => measureTool(el, DirectLineMeasurement3D, distResult) },
         { id: "area", label: "שטח", hint: "לחיצות לסימון פוליגון על המודל, לחיצה כפולה לסיום. מוצגים שטח והיקף.",
-          run: (el) => widget(new AreaMeasurement3D({ view, container: el, unit: "metric" })) },
-        { id: "profile", label: "פרופיל", hint: "שרטוט קו על המודל. גבהים אמיתיים (מ' מעל פני הים). כחול: המודל, כתום: מודל הגבהים של הקרקע.",
-          run: (el) => widget(new ElevationProfile({ view, container: el, unit: "metric",
-            profiles: [{ type: "view", title: "מודל", color: "#4fa3ff" }, { type: "ground", title: "קרקע", color: "#f5a623" }],
+          run: (el) => measureTool(el, AreaMeasurement3D, areaResult) },
+        { id: "profile", label: "פרופיל", hint: "שרטוט קו על המודל. גבהים אמיתיים (מ' מעל פני הים). כחול: המודל. כתום: קרקע משוערת ממודל גבהים עולמי, לא מדידה.",
+          run: (el) => hintUntilClick(new ElevationProfile({ view, container: el, unit: "metric",
+            profiles: [{ type: "view", title: "מודל", color: "#1c6fd1" }, { type: "ground", title: "קרקע משוערת", color: "#c77700" }],
             visibleElements: { legend: true, settingsButton: false } })) },
-        { id: "coords", label: "קואורדינטות", hint: "לחיצה על נקודה במודל מציגה את מיקומה ואת הגובה האמיתי שלה.", run: coordsTool },
-        { id: "los", group: true, label: "קו ראייה", hint: "לחיצה ראשונה: נקודת התצפית. לחיצות נוספות: מטרות. ירוק = נראה, אדום = מוסתר.",
+        { id: "coords", short: "מיקום", label: "קואורדינטות", hint: "לחיצה על נקודה במודל מציגה את מיקומה ואת הגובה האמיתי שלה.", run: coordsTool },
+        { id: "los", more: true, label: "קו ראייה", hint: "לחיצה ראשונה: נקודת התצפית. לחיצות נוספות: מטרות. ירוק = נראה, אדום = מוסתר.",
           run: (el) => widget(new LineOfSight({ view, container: el })) },
-        { id: "slice", label: "חיתוך", hint: "לחיצה על משטח במודל יוצרת מישור חיתוך (קיר או רצפה) שאפשר להזיז ולסובב.",
+        { id: "slice", more: true, label: "חיתוך", hint: "לחיצה על משטח במודל יוצרת מישור חיתוך (קיר או רצפה) שאפשר להזיז ולסובב.",
           run: (el) => widget(new Slice({ view, container: el, excludeGroundSurface: true })) },
-        { id: "swipe", label: "סוויפ", hint: "הזזת הסרגל חושפת את תצלום הלוויין שמתחת למודל.", run: swipeTool },
-        { id: "sun", label: "שמש וצל", hint: "בחירת תאריך ושעה. הצללים מחושבים לפי מיקום השמש האמיתי באתר.",
+        { id: "swipe", more: true, label: "סוויפ", hint: "הזזת הסרגל חושפת את תצלום הלוויין שמתחת למודל.", run: swipeTool },
+        { id: "sun", more: true, label: "שמש וצל", hint: "בחירת תאריך ושעה. הצללים מחושבים לפי מיקום השמש האמיתי באתר.",
           run: (el) => (view.environment.lighting.directShadowsEnabled = true, widget)(new Daylight({ view, container: el, dateOrSeason: "date",
             visibleElements: { timezone: true, playButtons: true, shadowsToggle: true, sunLightingToggle: false } })) },
-        { id: "shadow", label: "שעות צל", hint: "כמה שעות כל אזור נמצא בצל ביום שנבחר, בטווח השעות שנבחר.",
+        { id: "shadow", more: true, label: "שעות צל", hint: "כמה שעות כל אזור נמצא בצל ביום שנבחר, בטווח השעות שנבחר.",
           run: (el) => widget(new ShadowCast({ view, container: el })) },
-        { id: "walk", group: true, label: "הליכה", hint: "תנועה בגובה העיניים על פני הקרקע. לחיצה על נקודה מתחילה את ההליכה, ולחיצה נוספת מעבירה לנקודה אחרת.", run: walkTool }
+        { id: "walk", more: true, label: "הליכה", hint: "תנועה בגובה העיניים על פני המודל. לחיצה על נקודה מתחילה את ההליכה, ולחיצה נוספת מעבירה לנקודה אחרת.", run: walkTool }
       ];
 
       const ICONS = {
@@ -510,17 +589,29 @@
         sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300L19 19M19 5l-1.700 1.700M6.700 17.300L5 19"/>',
         shadow: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>',
         swipe: '<path d="M12 3v18M8 8l-4 4 4 4M16 8l4 4-4 4"/>',
+        more: '<circle cx="5" cy="12" r="1.500"/><circle cx="12" cy="12" r="1.500"/><circle cx="19" cy="12" r="1.500"/>',
         walk: '<circle cx="13" cy="4" r="1.800"/><path d="M9 21l2.500-6L9.500 12l1-5 3.500 1.500L16 12h3M10.500 7L7 9.500V13M11.500 15l3 2 1 4"/>'
       };
-      const toolsEl = $("tools");
-      for (const t of tools) {
+      const toolsEl = $("tools"), moreEl = $("more");
+      const toolButton = (id, label, parent) => {
         const b = document.createElement("button");
-        if (t.group) toolsEl.appendChild(document.createElement("hr"));
-        b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t.id]}</svg><span>${t.label}</span>`;
+        b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg><span>${label}</span>`;
+        parent.appendChild(b);
+        return b;
+      };
+      for (const t of tools) {
+        const b = toolButton(t.id, t.short || t.label, t.more ? moreEl : toolsEl);
         b.dataset.id = t.id; b.setAttribute("aria-pressed", "false");
-        b.onclick = () => (active && active.id === t.id ? closeTool() : openTool(t));
-        toolsEl.appendChild(b);
+        b.onclick = () => { showMore(false); if (active && active.id === t.id) closeTool(); else openTool(t); };
       }
+      toolsEl.appendChild(document.createElement("hr"));
+      const moreBtn = toolButton("more", "עוד", toolsEl);
+      moreBtn.id = "btnMore"; moreBtn.setAttribute("aria-controls", "more");
+      const showMore = (on) => { moreEl.hidden = !on; moreBtn.setAttribute("aria-expanded", String(on)); $("panel").hidden = on; };
+      showMore(false);
+      moreBtn.onclick = () => showMore(moreEl.hidden);
+      document.addEventListener("pointerdown", (e) => { if (!moreEl.hidden && !moreEl.contains(e.target) && !moreBtn.contains(e.target)) showMore(false); }, true);
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !moreEl.hidden) { showMore(false); moreBtn.focus(); } });
       $("panelClose").onclick = closeTool;
       const fold = (on) => { $("panel").classList.toggle("folded", on); $("panelFold").setAttribute("aria-expanded", String(!on)); };
       $("panelFold").onclick = () => fold(!$("panel").classList.contains("folded"));
@@ -531,9 +622,9 @@
         $("panelTitle").textContent = t.label;
         $("panelHint").textContent = t.hint;
         $("panel").classList.add("open"); fold(false);
-        const btn = toolsEl.querySelector(`[data-id="${t.id}"]`);
+        const btn = document.querySelector(`button[data-id="${t.id}"]`);
         btn.classList.add("active"); btn.setAttribute("aria-pressed", "true");
-        btn.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+        moreBtn.classList.toggle("active", !!t.more);
         const el = document.createElement("div");
         body.appendChild(el);
         active = { id: t.id, cleanup: t.run(el) || (() => {}) };
@@ -542,15 +633,53 @@
         if (!active) return;
         try { active.cleanup(); } catch (e) { console.warn(e); }
         body.innerHTML = "";
-        toolsEl.querySelectorAll("button").forEach((b) => { b.classList.remove("active"); b.setAttribute("aria-pressed", "false"); });
-        $("panel").classList.remove("open");
+        document.querySelectorAll("button[data-id]").forEach((b) => { b.classList.remove("active"); b.setAttribute("aria-pressed", "false"); });
+        moreBtn.classList.remove("active");
+        $("panel").classList.remove("open", "answered");
         active = null;
+      }
+      function hintUntilClick(w) { // the chart needs the room once drawing starts
+        const done = widget(w), hide = () => $("panel").classList.add("answered");
+        $("viewDiv").addEventListener("pointerup", hide); // the widget keeps the view's own click events to itself
+        return () => { $("viewDiv").removeEventListener("pointerup", hide); done(); };
       }
       function widget(w) {
         if (w.viewModel && typeof w.viewModel.start === "function" && w.declaredClass !== "esri.widgets.ElevationProfile") {
           view.when(() => w.viewModel.start && w.viewModel.start()).catch(() => {});
         }
         return () => w.destroy();
+      }
+
+      // ---- distance and area: Esri does the drawing, the panel shows the numbers ----
+      const num = (v, d) => v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+      const metres = (q) => { // { value, unit } -> text
+        const m = q.unit === "kilometers" ? q.value * 1000 : q.value;
+        return m >= 1000 ? `<span class="num">${num(m / 1000, 3)}</span> ק"מ` : `<span class="num">${num(m, 2)}</span> מ'`;
+      };
+      const distResult = (r) => r.directDistance && `<div class="cap">מרחק ישיר</div><div class="big">${metres(r.directDistance)}</div>
+        <dl><div><dt>אופקי</dt><dd>${metres(r.horizontalDistance)}</dd></div><div><dt>אנכי</dt><dd>${metres(r.verticalDistance)}</dd></div></dl>`;
+      const areaResult = (r) => {
+        if (!r.area) return "";
+        const a = r.area.unit === "square-kilometers" ? r.area.value * 1e6 : r.area.value;
+        return `<div class="cap">שטח</div><div class="big"><span class="num">${num(a, a < 1000 ? 2 : 0)}</span> מ"ר</div>
+          <dl><div><dt>בדונם</dt><dd><span class="num">${num(a / 1000, 3)}</span></dd></div><div><dt>היקף</dt><dd>${metres(r.perimeter)}</dd></div></dl>`;
+      };
+      function measureTool(el, Widget, html) {
+        const w = new Widget({ view, unit: "metric" }); // no container: only its view model is used
+        el.innerHTML = `<div class="result" aria-live="polite"></div><div class="seg"><button hidden>מדידה חדשה</button></div>`;
+        const out = el.firstChild, again = el.querySelector("button");
+        let gone = false, watcher = null;
+        const show = (r) => {
+          const h = (r && html(r)) || "";
+          out.innerHTML = h; out.hidden = again.hidden = !h; $("panel").classList.toggle("answered", !!h);
+        };
+        show(null);
+        again.onclick = () => { w.viewModel.clear(); w.viewModel.start(); show(null); };
+        view.when(() => w.viewModel.start()).catch(() => {});
+        view.whenAnalysisView(w.viewModel.analysis).then((av) => {
+          if (!gone) watcher = reactiveUtils.watch(() => av.result, show, { initial: true });
+        });
+        return () => { gone = true; if (watcher) watcher.remove(); w.destroy(); };
       }
 
       // ---- 3D swipe: a vertical slice plane moved by a slider; the ground (satellite) is never cut ----
@@ -592,8 +721,8 @@
       }
 
       // ---- eye-level walk mode ----
-      // Terrain height with the same formula as the displayed elevation model (the scene's own elevation sampler
-      // also includes the mesh, so walking would climb onto roofs). No collision with walls.
+      // Height of the global elevation model, with the same formula as the displayed terrain. It can be metres off
+      // the mesh, so it is only used away from the model.
       const surfaceAt = (x, y) => {
         const p = projection.project(new Point({ x, y, spatialReference: sr }), { wkid: 3857 });
         const h = terrainHeight(demAtWM(p.x, p.y), x, y, terrainScope());
@@ -602,7 +731,7 @@
 
       function walkTool(el) {
         el.innerHTML = `
-          <div class="pad" id="walkMsg">לחצו על נקודה בסצנה כדי לעמוד בה.</div>
+          <div class="pad" id="walkMsg">לחצו על נקודה במודל כדי לעמוד בה.</div>
           <div class="pad"><label for="walkEye">גובה עיניים: <b id="walkEyeVal">1.7</b> מ'</label>
             <input type="range" id="walkEye" min="1" max="2.2" step="0.1" value="1.7"></div>
           <div class="pad note keys">
@@ -615,14 +744,23 @@
         const saved = view.camera.clone();
         const keys = new Set();
         const MOVE = new Set(["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"]);
-        let walking = false, x = 0, y = 0, heading = view.camera.heading, tilt = 90, eye = 1.7, raf = 0, last = 0, dirty = true, drag = null;
+        let walking = false, x = 0, y = 0, floor = 0, since = 0, heading = view.camera.heading, tilt = 90, eye = 1.7, raf = 0, last = 0, dirty = true, drag = null;
 
+        // Follow the model's own surface from the clicked point. A sudden jump (wall, car, tree, roof) is not a step
+        // a person can take, so the height is kept and the walk goes on; the longer the way, the more slope is allowed.
+        const followSurface = (moved) => {
+          since += moved;
+          const sampler = view.groundView && view.groundView.elevationSampler;
+          const h = sampler ? sampler.elevationAt(x, y) : NaN;
+          if (h == null || isNaN(h)) return;
+          if (Math.abs(h - floor) <= 0.45 + 0.15 * since) {
+            floor += (h - floor) * Math.min(1, 0.25 + moved * 2); since = 0; // eased, so the uneven surface does not shake the view
+          }
+        };
         const apply = () => {
-          const h = surfaceAt(x, y);
-          if (isNaN(h)) { msg.textContent = "גובה הקרקע עדיין נטען…"; return; } // stays dirty, retried next frame
-          const gz = h;
+          const gz = floor;
           view.camera = new Camera({ position: new Point({ x, y, z: gz + eye, spatialReference: sr }), heading, tilt, fov: 70 });
-          msg.textContent = `גובה קרקע ${gz.toFixed(1)} מ' · עיניים ${(gz + eye).toFixed(1)} מ'`;
+          msg.innerHTML = `גובה המשטח <b class="num">${gz.toFixed(1)}</b> מ' · גובה העיניים <b class="num">${(gz + eye).toFixed(1)}</b> מ'`;
           dirty = false;
         };
         const tick = (t) => {
@@ -632,28 +770,32 @@
           const side = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0);
           const turn = (keys.has("arrowright") ? 1 : 0) - (keys.has("arrowleft") ? 1 : 0);
           if (fwd || side || turn) {
+            const x0 = x, y0 = y;
             const speed = keys.has("shift") ? 4 : 1.4, h = heading * Math.PI / 180;
             x += (Math.sin(h) * fwd + Math.cos(h) * side) * speed * dt;
             y += (Math.cos(h) * fwd - Math.sin(h) * side) * speed * dt;
+            if (fwd || side) followSurface(Math.hypot(x - x0, y - y0));
             heading = (heading + turn * 60 * dt + 360) % 360;
             dirty = true;
           }
           if (dirty) apply();
           raf = requestAnimationFrame(tick);
         };
-        const startAt = (px, py) => {
-          x = px; y = py;
-          if (!walking) { walking = true; heading = view.camera.heading; raf = requestAnimationFrame(tick); }
+        const startAt = (p) => {
+          x = p.x; y = p.y; floor = p.z; since = 0;
+          if (!walking) {
+            walking = true; $("panel").classList.add("answered");
+            // the global terrain can be metres above the model: it would hang overhead and mix into the sampled heights
+            map.ground.opacity = 0; map.ground.layers = [];
+            heading = view.camera.heading; raf = requestAnimationFrame(tick); }
           dirty = true;
         };
 
         const handles = [
-          view.on("click", async (e) => {
+          view.on("click", (e) => {
             e.stopPropagation();
-            await loadGround();
-            const hit = await view.hitTest(e);
-            const p = (hit.results.find((r) => r.mapPoint) || {}).mapPoint || view.toMap(e);
-            if (p) startAt(p.x, p.y);
+            const p = view.toMap(e, { include: [mesh] });
+            if (p) startAt(p); else msg.textContent = "הנקודה מחוץ למודל. לחצו על נקודה במודל.";
           }),
           view.on("drag", (e) => {
             if (!walking) return;
@@ -682,12 +824,12 @@
           b.onpointerdown = (e) => { e.preventDefault(); keys.add(k); };
           b.onpointerup = b.onpointerleave = b.onpointercancel = () => keys.delete(k);
         });
-        loadGround().catch((e) => { msg.textContent = "שגיאה בטעינת גובה הקרקע: " + e.message; });
 
         return () => {
           cancelAnimationFrame(raf);
           handles.forEach((h) => h.remove());
           window.removeEventListener("keyup", onUp); window.removeEventListener("blur", onBlur);
+          map.ground.opacity = 1; updateGround();
           if (walking) view.goTo(saved);
         };
       }
@@ -697,23 +839,20 @@
         el.innerHTML = `<table class="coords"><tbody id="coordRows">
           <tr><td>—</td><td>לחצו על נקודה במודל</td></tr></tbody></table>`;
         const rows = el.querySelector("#coordRows");
-        const handle = view.on("click", async (event) => {
+        const handle = view.on("click", (event) => {
           event.stopPropagation();
-          const hit = await view.hitTest(event, { include: [mesh] });
-          const r = hit.results.find((x) => x.mapPoint);
-          const p = r ? r.mapPoint : (hit.ground && hit.ground.mapPoint) || view.toMap(event);
+          const onModel = view.toMap(event, { include: [mesh] }); // hitTest never reports integrated meshes
+          const p = onModel || view.toMap(event);
           if (!p) return;
+          $("panel").classList.add("answered");
           const geo = projection.project(p, { wkid: 4326 });
-          const fmt = (v, d) => v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
-          const gz = surfaceAt(p.x, p.y);
           rows.innerHTML = `
-            <tr><td>מזרח (E), ${esc(site.crsLabel)}</td><td class="ltr">${fmt(p.x, 2)}</td></tr>
-            <tr><td>צפון (N), ${esc(site.crsLabel)}</td><td class="ltr">${fmt(p.y, 2)}</td></tr>
-            <tr><td>גובה הנקודה (מ', ${esc(site.heightLabel)})</td><td class="ltr">${p.hasZ ? fmt(p.z, 2) : "—"}</td></tr>
-            <tr><td>גובה הקרקע כאן</td><td class="ltr">${isNaN(gz) ? "—" : fmt(gz, 2)}</td></tr>
-            <tr><td>קו רוחב</td><td class="ltr">${fmt(geo.y, 7)}°</td></tr>
-            <tr><td>קו אורך</td><td class="ltr">${fmt(geo.x, 7)}°</td></tr>
-            <tr><td>פגיעה</td><td>${r ? "במודל" : "בקרקע"}</td></tr>`;
+            <tr><td>מזרח (E), ${esc(site.crsLabel)}</td><td class="ltr">${num(p.x, 2)}</td></tr>
+            <tr><td>צפון (N), ${esc(site.crsLabel)}</td><td class="ltr">${num(p.y, 2)}</td></tr>
+            <tr><td>${onModel ? "גובה" : "גובה משוער"} (מ', ${esc(site.heightLabel)})</td><td class="ltr">${p.hasZ ? num(p.z, onModel ? 2 : 0) : "—"}</td></tr>
+            <tr><td>קו רוחב</td><td class="ltr">${num(geo.y, 7)}°</td></tr>
+            <tr><td>קו אורך</td><td class="ltr">${num(geo.x, 7)}°</td></tr>
+            ${onModel ? "" : `<tr><td colspan="2">הנקודה מחוץ למודל. הגובה מגיע ממודל גבהים עולמי ועלול לסטות בכמה מטרים.</td></tr>`}`;
         });
         return () => handle.remove();
       }
